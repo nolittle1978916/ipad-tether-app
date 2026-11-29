@@ -1,16 +1,19 @@
 import Foundation
 import Network
 
-/// 同じ Wi-Fi(/24 の範囲)の機器に、ポート 15740 へつなぎに行って、カメラを探す。
+/// 同じ Wi-Fi(/24 の範囲)の機器に、いくつかのポートへつなぎに行って、カメラを探す。
+/// 2回続けて実行すると、前回との違い(いなくなった機器・増えた機器)も表示する。
 final class NetworkScanner: ObservableObject, @unchecked Sendable {
     @Published var lines: [String] = []
     private var connections: [NWConnection] = []
-    private var reported = Set<String>()
+    private var results: [UInt32: [UInt16: Bool]] = [:]
+    private var previousHosts: Set<UInt32>? = nil
+    private let ports: [UInt16] = [15740, 55740]
 
     func start() {
         connections.forEach { $0.cancel() }
         connections = []
-        reported = []
+        results = [:]
 
         guard let (ip, _) = Self.localIPv4() else {
             lines = ["このiPadのWi-Fiの住所(IPアドレス)が取れませんでした。Wi-Fiにつながっていますか?"]
@@ -22,42 +25,71 @@ final class NetworkScanner: ObservableObject, @unchecked Sendable {
             "同じネットワーク(\(Self.text(base + 1)) から \(Self.text(base + 254)))を調べています(約6秒)..."
         ]
 
-        guard let port = NWEndpoint.Port(rawValue: 15740) else { return }
         for last in 1...254 {
             let addr = base | UInt32(last)
             if addr == ip { continue }
             let hostText = Self.text(addr)
-            let c = NWConnection(host: NWEndpoint.Host(hostText), port: port, using: .tcp)
-            c.stateUpdateHandler = { [weak self] state in
-                guard let self = self else { return }
-                switch state {
-                case .ready:
-                    self.report(hostText, "\(hostText): ポート 15740 が開いています ← カメラの可能性が高い")
-                    c.cancel()
-                case .waiting(let error), .failed(let error):
-                    if case .posix(let code) = error, code == .ECONNREFUSED {
-                        self.report(hostText, "\(hostText): 機器はいますが、ポート 15740 は閉じています")
+            for portNumber in ports {
+                guard let port = NWEndpoint.Port(rawValue: portNumber) else { continue }
+                let c = NWConnection(host: NWEndpoint.Host(hostText), port: port, using: .tcp)
+                c.stateUpdateHandler = { [weak self] state in
+                    guard let self = self else { return }
+                    switch state {
+                    case .ready:
+                        self.record(addr, portNumber, true)
                         c.cancel()
+                    case .waiting(let error), .failed(let error):
+                        if case .posix(let code) = error, code == .ECONNREFUSED {
+                            self.record(addr, portNumber, false)
+                            c.cancel()
+                        }
+                    default:
+                        break
                     }
-                default:
-                    break
                 }
+                c.start(queue: .main)
+                connections.append(c)
             }
-            c.start(queue: .main)
-            connections.append(c)
         }
 
         DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak self] in
-            guard let self = self else { return }
-            self.connections.forEach { $0.cancel() }
-            self.lines.append("調べ終わりました。見つかった機器の数: \(self.reported.count)")
+            self?.finish()
         }
     }
 
-    private func report(_ host: String, _ message: String) {
-        if reported.contains(host) { return }
-        reported.insert(host)
-        lines.append(message)
+    private func record(_ host: UInt32, _ port: UInt16, _ isOpen: Bool) {
+        var entry = results[host] ?? [:]
+        if entry[port] == true { return }
+        entry[port] = isOpen
+        results[host] = entry
+    }
+
+    private func label(_ port: UInt16, _ value: Bool?) -> String {
+        guard let value = value else { return "\(port)=返事なし" }
+        let word = value ? "開いている" : "閉じている"
+        return "\(port)=\(word)"
+    }
+
+    private func finish() {
+        connections.forEach { $0.cancel() }
+        let hosts = results.keys.sorted()
+        var out: [String] = ["調べ終わりました。見つかった機器の数: \(hosts.count)"]
+        for h in hosts {
+            let state = results[h] ?? [:]
+            let parts = ports.map { label($0, state[$0]) }
+            let anyOpen = state.values.contains(true)
+            out.append("\(Self.text(h)): " + parts.joined(separator: " / ") + (anyOpen ? "  ← カメラの可能性が高い" : ""))
+        }
+        if let prev = previousHosts {
+            let now = Set(hosts)
+            let gone = prev.subtracting(now).sorted().map { Self.text($0) }
+            let added = now.subtracting(prev).sorted().map { Self.text($0) }
+            out.append("前回との違い:")
+            out.append("・前回いて、今いない機器: " + (gone.isEmpty ? "なし" : gone.joined(separator: ", ")))
+            out.append("・前回いなくて、今いる機器: " + (added.isEmpty ? "なし" : added.joined(separator: ", ")))
+        }
+        previousHosts = Set(hosts)
+        lines.append(contentsOf: out)
     }
 
     static func text(_ v: UInt32) -> String {

@@ -125,7 +125,7 @@ struct ContentView: View {
                 Divider()
 
                 Text("テスト4:同じ Wi-Fi の中から、カメラを探す").font(.title2).bold()
-                Text("カメラの IP アドレスが分からないときに使います。カメラを Wi-Fi につないだ状態で押してください。")
+                Text("カメラの IP アドレスが分からないときに使います。1回目は、カメラを Wi-Fi につないだ状態で押します。2回目は、カメラの電源を切ってから押します。「前回いて、今いない機器」が、カメラです。")
                 Button("ネットワークを探す(約6秒)") { scanner.start() }
                     .buttonStyle(.borderedProminent)
                 ForEach(Array(scanner.lines.enumerated()), id: \.offset) { item in
