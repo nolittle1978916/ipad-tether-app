@@ -84,9 +84,11 @@ struct ContentView: View {
     @StateObject private var probe = CameraProbe()
     @StateObject private var scanner = NetworkScanner()
     @StateObject private var portScanner = PortScanner()
+    @StateObject private var handshake = TetherHandshake()
     @State private var count = 0
     @State private var host = ""
     @State private var scanHost = "192.168.1.38"
+    @State private var handshakeHost = "192.168.1.38"
 
     var body: some View {
         ScrollView {
@@ -158,6 +160,28 @@ struct ContentView: View {
                 }
                 ForEach(Array(portScanner.notes.enumerated()), id: \.offset) { item in
                     Text(item.element).foregroundColor(.secondary)
+                }
+
+                Divider()
+
+                Text("テスト6:カメラに「ここにいるよ」と知らせて、カメラからつないでもらう").font(.title2).bold()
+                Text("富士フイルムのワイヤレステザー撮影は、カメラのほうから、パソコン(今回はこのiPad)につなぎに来る方式だという資料があります。その手順を試します。カメラを起こして撮影画面にし、テザー撮影用の接続セットを選んだ状態で押してください。最大90秒、アプリを開いたままにしてください。")
+                TextField("例: 192.168.1.38", text: $handshakeHost)
+                    .textFieldStyle(.roundedBorder)
+                    .keyboardType(.numbersAndPunctuation)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                HStack {
+                    Button("始める(最大90秒)") { handshake.start(cameraHost: handshakeHost) }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(handshake.isRunning)
+                    Button("止める") { handshake.stop() }
+                        .buttonStyle(.bordered)
+                        .disabled(!handshake.isRunning)
+                }
+                ForEach(Array(handshake.lines.enumerated()), id: \.offset) { item in
+                    Text(item.element)
+                        .font(.system(.footnote, design: .monospaced))
                 }
             }
             .padding(24)
