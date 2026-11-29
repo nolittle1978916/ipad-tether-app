@@ -1,0 +1,45 @@
+name: Build iPad app (unsigned)
+
+on:
+  workflow_dispatch:
+  push:
+
+jobs:
+  build:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Show Xcode version
+        run: xcodebuild -version
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Build without signing
+        run: |
+          xcodebuild build \
+            -project TetherPractice.xcodeproj \
+            -scheme TetherPractice \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY=""
+
+      - name: Make IPA
+        run: |
+          ls build/Build/Products/Release-iphoneos/
+          mkdir -p Payload
+          cp -R build/Build/Products/Release-iphoneos/TetherPractice.app Payload/
+          zip -r TetherPractice.ipa Payload
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: TetherPractice-ipa
+          path: TetherPractice.ipa
