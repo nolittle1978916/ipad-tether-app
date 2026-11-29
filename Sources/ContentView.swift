@@ -83,8 +83,10 @@ struct ContentView: View {
     @StateObject private var ble = BluetoothScanner()
     @StateObject private var probe = CameraProbe()
     @StateObject private var scanner = NetworkScanner()
+    @StateObject private var portScanner = PortScanner()
     @State private var count = 0
     @State private var host = ""
+    @State private var scanHost = "192.168.1.38"
 
     var body: some View {
         ScrollView {
@@ -130,6 +132,28 @@ struct ContentView: View {
                     .buttonStyle(.borderedProminent)
                 ForEach(Array(scanner.lines.enumerated()), id: \.offset) { item in
                     Text(item.element)
+                }
+
+                Divider()
+
+                Text("テスト5:1台の機器の「開いている入口」を全部調べる").font(.title2).bold()
+                Text("テスト4で見つかった、カメラらしい機器の住所を入れて押します。1番から65535番までを順に調べるので、数分かかることがあります。自分のカメラにだけ使ってください。カメラの電源を入れ、Wi-Fi につないだ状態で押します。")
+                TextField("例: 192.168.1.38", text: $scanHost)
+                    .textFieldStyle(.roundedBorder)
+                    .keyboardType(.numbersAndPunctuation)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                HStack {
+                    Button("調べ始める") { portScanner.start(host: scanHost) }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(portScanner.isRunning)
+                    Button("止める") { portScanner.stop() }
+                        .buttonStyle(.bordered)
+                        .disabled(!portScanner.isRunning)
+                }
+                Text(portScanner.progress)
+                ForEach(Array(portScanner.openList.enumerated()), id: \.offset) { item in
+                    Text(item.element).bold()
                 }
             }
             .padding(24)
