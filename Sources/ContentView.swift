@@ -82,6 +82,7 @@ final class CameraProbe: ObservableObject, @unchecked Sendable {
 struct ContentView: View {
     @StateObject private var ble = BluetoothScanner()
     @StateObject private var probe = CameraProbe()
+    @StateObject private var scanner = NetworkScanner()
     @State private var count = 0
     @State private var host = ""
 
@@ -118,6 +119,16 @@ struct ContentView: View {
                 Button("カメラへ接続を試す") { probe.start(host: host) }
                     .buttonStyle(.borderedProminent)
                 ForEach(Array(probe.lines.enumerated()), id: \.offset) { item in
+                    Text(item.element)
+                }
+
+                Divider()
+
+                Text("テスト4:同じ Wi-Fi の中から、カメラを探す").font(.title2).bold()
+                Text("カメラの IP アドレスが分からないときに使います。カメラを Wi-Fi につないだ状態で押してください。")
+                Button("ネットワークを探す(約6秒)") { scanner.start() }
+                    .buttonStyle(.borderedProminent)
+                ForEach(Array(scanner.lines.enumerated()), id: \.offset) { item in
                     Text(item.element)
                 }
             }
