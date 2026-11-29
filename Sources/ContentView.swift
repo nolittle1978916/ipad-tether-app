@@ -136,24 +136,28 @@ struct ContentView: View {
 
                 Divider()
 
-                Text("テスト5:1台の機器の「開いている入口」を全部調べる").font(.title2).bold()
-                Text("テスト4で見つかった、カメラらしい機器の住所を入れて押します。1番から65535番までを順に調べるので、数分かかることがあります。自分のカメラにだけ使ってください。カメラの電源を入れ、Wi-Fi につないだ状態で押します。")
+                Text("テスト5:1台の機器の「開いている入口」を調べる").font(.title2).bold()
+                Text("テスト4で見つかった、カメラらしい機器の住所を入れて押します。自分のカメラにだけ使ってください。カメラの電源を入れ、シャッター半押しで起こしてから押します。調べている間は、このアプリを開いたままにしてください。")
                 TextField("例: 192.168.1.38", text: $scanHost)
                     .textFieldStyle(.roundedBorder)
                     .keyboardType(.numbersAndPunctuation)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
-                HStack {
-                    Button("調べ始める") { portScanner.start(host: scanHost) }
-                        .buttonStyle(.borderedProminent)
-                        .disabled(portScanner.isRunning)
-                    Button("止める") { portScanner.stop() }
-                        .buttonStyle(.bordered)
-                        .disabled(!portScanner.isRunning)
-                }
+                Button("よく使う入口だけ調べる(1〜3分)") { portScanner.start(host: scanHost, full: false) }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(portScanner.isRunning)
+                Button("全部調べる(65535個・数分以上)") { portScanner.start(host: scanHost, full: true) }
+                    .buttonStyle(.bordered)
+                    .disabled(portScanner.isRunning)
+                Button("止める") { portScanner.stop() }
+                    .buttonStyle(.bordered)
+                    .disabled(!portScanner.isRunning)
                 Text(portScanner.progress)
                 ForEach(Array(portScanner.openList.enumerated()), id: \.offset) { item in
                     Text(item.element).bold()
+                }
+                ForEach(Array(portScanner.notes.enumerated()), id: \.offset) { item in
+                    Text(item.element).foregroundColor(.secondary)
                 }
             }
             .padding(24)
