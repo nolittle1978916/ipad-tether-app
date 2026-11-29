@@ -124,7 +124,11 @@ final class TetherHandshake: ObservableObject, @unchecked Sendable {
             guard let self = self, id == self.runID, self.active else { return }
             let elapsed = Date().timeIntervalSince(self.startedAt)
             if elapsed > 90 {
-                self.log("90秒たちました。カメラからの接続は来ませんでした。終了します")
+                if self.gotCamera {
+                    self.log("90秒たちました。終了します")
+                } else {
+                    self.log("90秒たちました。カメラからの接続は来ませんでした。終了します")
+                }
                 self.finishRun()
                 return
             }
