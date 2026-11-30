@@ -61,6 +61,14 @@ jobs:
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY=""
 
+      - name: Check that the app icon is inside the app
+        if: ${{ !cancelled() }}
+        run: |
+          APP=build/Build/Products/Release-iphoneos/TetherPractice.app
+          ls -la "$APP" | head -30
+          plutil -p "$APP/Info.plist" | grep -i -A6 "CFBundleIcons" || echo "no CFBundleIcons in Info.plist"
+          ls "$APP"/AppIcon* "$APP"/Assets.car 2>&1 | head
+
       - name: Make IPA
         if: ${{ !cancelled() }}
         run: |
