@@ -19,6 +19,9 @@ jobs:
           sleep 1
           swiftc -swift-version 5 Sources/PTPIP.swift Sources/PTPSession.swift Tests/SelfTest/main.swift -o selftest
           ./selftest 25740
+          python3 Tests/fake_camera.py --port 25741 --shot-delay 4 --no-getobject &
+          sleep 1
+          ./selftest 25741
 
       - name: Install XcodeGen
         run: brew install xcodegen

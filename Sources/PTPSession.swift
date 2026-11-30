@@ -158,6 +158,8 @@ final class PTPSession: @unchecked Sendable {
     private var started = Date()
     private var tid: UInt32 = 0
     private var finisher: (@Sendable () -> Void)?
+    /// 富士式の会話のあとは、USB と同じ形のコンテナで命令する
+    private var usbStyle = false
 
     init(config: Config) { self.config = config }
 
@@ -166,6 +168,7 @@ final class PTPSession: @unchecked Sendable {
         stopped = false
         started = Date()
         tid = 0
+        usbStyle = false
         lock.unlock()
         task = Task { [self] in
             await run()
@@ -228,6 +231,9 @@ final class PTPSession: @unchecked Sendable {
     private func transact(_ link: PTPLink, op: UInt16, params: [UInt32] = [], timeout: TimeInterval = 10, fixedTid: UInt32? = nil) async throws -> PTPResult {
         let id: UInt32
         if let f = fixedTid { setTid(f); id = f } else { id = nextTid() }
+        if usbStyle {
+            return try await transactUSB(link, op: op, tid: id, params: params, timeout: timeout)
+        }
         try await link.send(PTPIPCodec.cmdRequest(op: op, tid: id, params: params))
         var data: [UInt8] = []
         var expected: UInt64 = 0
@@ -251,6 +257,32 @@ final class PTPSession: @unchecked Sendable {
                 try await link.send(PTPIPCodec.probeResponse())
             default:
                 log("会話の途中に、想定外のパケット(種類 \(p.type))が来ました: " + PTPNames.hexBytes(p.payload))
+            }
+        }
+    }
+
+    /// USB と同じ形のコンテナでの「命令と返事」。返事は「データ(種類2)」が0個以上、そのあと「返事(種類3)」。
+    private func transactUSB(_ link: PTPLink, op: UInt16, tid: UInt32, params: [UInt32], timeout: TimeInterval) async throws -> PTPResult {
+        try await link.send(PTPIPCodec.usbCommand(op: op, tid: tid, params: params))
+        var data: [UInt8] = []
+        while true {
+            let p = try await link.nextPacket(timeout: timeout)
+            let ctype = UInt16(p.type & 0xFFFF)
+            let code = UInt16((p.type >> 16) & 0xFFFF)
+            let body = p.payload.count >= 4 ? Array(p.payload.dropFirst(4)) : []
+            switch ctype {
+            case 2:
+                data.append(contentsOf: body)
+            case 3:
+                var ps: [UInt32] = []
+                var i = 0
+                while i + 4 <= body.count {
+                    ps.append(UInt32(body[i]) | (UInt32(body[i + 1]) << 8) | (UInt32(body[i + 2]) << 16) | (UInt32(body[i + 3]) << 24))
+                    i += 4
+                }
+                return PTPResult(code: code, params: ps, data: data)
+            default:
+                log("会話の途中に、想定外のコンテナ(種類 \(ctype)、コード \(PTPNames.hex16(code)))が来ました: " + PTPNames.hexBytes(p.payload))
             }
         }
     }
@@ -332,6 +364,7 @@ final class PTPSession: @unchecked Sendable {
                 }
             }
             guard let cmd = cmdLink, let a = ackInfo else { throw lastError }
+            lock.lock(); usbStyle = connectedWithFuji; lock.unlock()
             log("★★ カメラが受け入れました。接続番号 \(a.connection)、カメラの名前「\(a.name)」")
 
             // 2. 通知用の入口(富士式では使いません。標準の書き方のときだけ)
@@ -562,19 +595,38 @@ final class PTPSession: @unchecked Sendable {
                 log("GetObjectInfo(番号 \(handle))の返事: \(codeText(ir))")
                 return 0
             }
-            let o = try PTPIPCodec.parseObjectInfo(ir.data)
-            log("写真の情報: ファイル名「\(o.filename)」、形式 \(PTPNames.hex16(o.format))、\(o.size / 1024) KB、\(o.width)×\(o.height)、撮影 \(o.captureDate)")
+            var o = PTPObjectInfo()
+            do {
+                o = try PTPIPCodec.parseObjectInfo(ir.data)
+                log("写真の情報: ファイル名「\(o.filename)」、形式 \(PTPNames.hex16(o.format))、\(o.size / 1024) KB、\(o.width)×\(o.height)、撮影 \(o.captureDate)")
+            } catch {
+                log("写真の情報を読み取れませんでした(\(error))。中身: " + PTPNames.hexBytes(ir.data, limit: 80) + "。そのまま受け取りを試します")
+            }
             let lower = o.filename.lowercased()
-            let isJPEG = o.format == 0x3801 || lower.hasSuffix(".jpg") || lower.hasSuffix(".jpeg")
+            let isJPEG = o.format == 0x3801 || lower.hasSuffix(".jpg") || lower.hasSuffix(".jpeg") || o.filename.isEmpty
             guard isJPEG else {
                 log("JPEG ではないので、受け取りません(RAW などは対象外)")
                 return 0
             }
             let t0 = Date()
-            let gr = try await transact(cmd, op: 0x1009, params: [handle], timeout: 30)
-            guard gr.code == 0x2001 else {
-                log("GetObject の返事: \(codeText(gr))")
-                return 0
+            var gr = try await transact(cmd, op: 0x1009, params: [handle], timeout: 30)
+            if gr.code != 0x2001 {
+                log("GetObject の返事: \(codeText(gr))。1MBずつ受け取る方法(GetPartialObject)を試します")
+                var all: [UInt8] = []
+                var offset: UInt32 = 0
+                var last = PTPResult(code: 0, params: [], data: [])
+                while true {
+                    last = try await transact(cmd, op: 0x101B, params: [handle, offset, 0x100000], timeout: 30)
+                    guard last.code == 0x2001 else { break }
+                    all.append(contentsOf: last.data)
+                    offset += UInt32(last.data.count)
+                    if last.data.count < 0x100000 || (o.size > 0 && UInt32(all.count) >= o.size) || all.count > 64 * 1024 * 1024 { break }
+                }
+                if last.code != 0x2001 && all.isEmpty {
+                    log("GetPartialObject の返事: \(codeText(last))")
+                    return 0
+                }
+                gr = PTPResult(code: 0x2001, params: [], data: all)
             }
             let sec = max(Date().timeIntervalSince(t0), 0.001)
             let kb = gr.data.count / 1024

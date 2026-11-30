@@ -261,6 +261,19 @@ enum PTPIPCodec {
         return packet(.cmdRequest, w.bytes)
     }
 
+    /// 富士式: 挨拶(Init)のあとの「命令」は、PTP/IP の形ではなく、USB と同じ形のコンテナで送る。
+    /// 長さ(4) + 種類(2: 1=命令) + 命令コード(2) + 番号(4) + 引数(4×個数)
+    static func usbCommand(op: UInt16, tid: UInt32, params: [UInt32]) -> Data {
+        var w = ByteWriter()
+        let ps = Array(params.prefix(5))
+        w.u32(UInt32(12 + 4 * ps.count))
+        w.u16(1)
+        w.u16(op)
+        w.u32(tid)
+        for p in ps { w.u32(p) }
+        return Data(w.bytes)
+    }
+
     static func probeResponse() -> Data { packet(.probeResponse, []) }
 
     static func parseInitCommandAck(_ payload: [UInt8]) throws -> (connection: UInt32, name: String) {

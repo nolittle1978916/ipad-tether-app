@@ -5,6 +5,8 @@
 - 2回目の接続は、最初の2回の挨拶に「使用中(Init_Fail 0x2019)」と返し、3回目の挨拶で受け入れる。
 - 2回目からは、「版(0x8F53E4F2)、GUID、名前(54バイト)」で全体82バイトの挨拶だけを受け付ける。標準の書き方は無視して閉じる。
 - OpenSession は、番号(トランザクション)が 1 のときだけ成功にする。
+- 挨拶のあとの命令と返事は、PTP/IP の形ではなく、USB と同じ形のコンテナ(長さ4+種類2+コード2+番号4)で行う。
+- --no-getobject を付けると、GetObject(0x1009)には「未対応」と返し、GetPartialObject(0x101B)で1MBずつ渡す。
 
 このにせカメラは、私(作った側)の理解どおりに答えるだけなので、確かめられるのは
 「アプリの読み書きの部品にまちがいがないか」まで。本物の X-H2 が同じように答える保証ではない。
@@ -62,6 +64,7 @@ class State:
         self.lock = threading.Lock()
         self.shot_delay = shot_delay
         self.shot_scheduled = False
+        self.no_getobject = False
         self.connections = 0
         self.changes_sent = False
 
@@ -80,6 +83,14 @@ def read_packet(sock):
     head = recv_exact(sock, 8)
     length, typ = struct.unpack('<II', head)
     return typ, recv_exact(sock, length - 8)
+
+
+def usb_container(ctype, code, tid, payload=b''):
+    return u32(12 + len(payload)) + u16(ctype) + u16(code) + u32(tid) + payload
+
+
+def send_usb_data(sock, op, tid, data):
+    sock.sendall(usb_container(2, op, tid, data))
 
 
 def send_data_phase(sock, tid, data):
@@ -136,10 +147,12 @@ def handle(sock, state):
             sock.sendall(pkt(2, u32(7) + guid + 'FakeX-H2'.encode('utf-16-le') + b'\x00\x00'))
             while True:
                 typ, payload = read_packet(sock)
-                if typ != 6:
+                ctype = typ & 0xFFFF
+                op = typ >> 16
+                if ctype != 1:
                     continue
-                phase, op, tid = struct.unpack('<IHI', payload[:10])
-                params = [struct.unpack('<I', payload[10 + 4 * i:14 + 4 * i])[0] for i in range((len(payload) - 10) // 4)]
+                tid = struct.unpack('<I', payload[:4])[0]
+                params = [struct.unpack('<I', payload[4 + 4 * i:8 + 4 * i])[0] for i in range((len(payload) - 4) // 4)]
                 code = 0x2001
                 if op == 0x1002:
                     if tid != 1:
@@ -147,7 +160,7 @@ def handle(sock, state):
                     else:
                         schedule_shot(state)
                 elif op == 0x1001:
-                    send_data_phase(sock, tid, device_info())
+                    send_usb_data(sock, op, tid, device_info())
                 elif op == 0x1015:
                     if params and params[0] == 0xD212:
                         with state.lock:
@@ -157,24 +170,30 @@ def handle(sock, state):
                                 state.changes_sent = True
                         if ready and not sent:
                             # 1件: 項目 0xD21C が 0x2 に変わった
-                            send_data_phase(sock, tid, u16(1) + u16(0xD21C) + u32(2))
+                            send_usb_data(sock, op, tid, u16(1) + u16(0xD21C) + u32(2))
                         else:
-                            send_data_phase(sock, tid, u16(0))
+                            send_usb_data(sock, op, tid, u16(0))
                     else:
-                        send_data_phase(sock, tid, u16(0x0002))
+                        send_usb_data(sock, op, tid, u16(0x0002))
                 elif op == 0x1004:
-                    send_data_phase(sock, tid, arr32([0x00010001]))
+                    send_usb_data(sock, op, tid, arr32([0x00010001]))
                 elif op == 0x1007:
                     with state.lock:
                         hs = list(state.handles)
-                    send_data_phase(sock, tid, arr32(hs))
+                    send_usb_data(sock, op, tid, arr32(hs))
                 elif op == 0x1008:
-                    send_data_phase(sock, tid, object_info())
+                    send_usb_data(sock, op, tid, object_info())
                 elif op == 0x1009:
-                    send_data_phase(sock, tid, JPEG)
+                    if state.no_getobject:
+                        code = 0x2005
+                    else:
+                        send_usb_data(sock, op, tid, JPEG)
+                elif op == 0x101B:
+                    off, size = params[1], params[2]
+                    send_usb_data(sock, op, tid, JPEG[off:off + size])
                 else:
                     code = 0x2005
-                sock.sendall(pkt(7, u16(code) + u32(tid)))
+                sock.sendall(usb_container(3, code, tid))
         elif typ == 3:  # Init_Event_Request
             sock.sendall(pkt(4))
             with state.lock:
@@ -189,8 +208,10 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--port', type=int, default=25740)
     ap.add_argument('--shot-delay', type=float, default=4.0)
+    ap.add_argument('--no-getobject', action='store_true')
     args = ap.parse_args()
     state = State(args.shot_delay)
+    state.no_getobject = args.no_getobject
     srv = socket.socket()
     srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     srv.bind(('127.0.0.1', args.port))
