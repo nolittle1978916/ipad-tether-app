@@ -284,31 +284,50 @@ enum PrintImage {
 
     // MARK: 内蔵のテスト画像
 
-    /// 向き・色・細かさを見るための画像(横長 4:3、1600×1200)。上下左右の文字と、4隅の色つき四角が入っている。
-    static func makeTestChart() -> Data {
-        let W = 1600
-        let H = 1200
+    /// 向き・色・細かさを見るための画像。横長(4:3, 1600×1200)と縦長(3:4, 1200×1600)がある。
+    /// 上下左右の文字と、4隅の色つき四角(左上=赤・右上=緑・左下=青・右下=黄)が入っている。
+    static func makeTestChart(portrait: Bool = false) -> Data {
+        let W = portrait ? 1200 : 1600
+        let H = portrait ? 1600 : 1200
         guard let ctx = CGContext(data: nil, width: W, height: H, bitsPerComponent: 8, bytesPerRow: 0,
                                   space: srgb, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return Data() }
         func rgb(_ r: Int, _ g: Int, _ b: Int) -> CGColor {
             CGColor(red: CGFloat(r) / 255, green: CGFloat(g) / 255, blue: CGFloat(b) / 255, alpha: 1)
         }
+        let fw = CGFloat(W)
+        let fh = CGFloat(H)
+        let cx = fw / 2
+        // 配置(横長/縦長で変える所)
+        let stripeX0: CGFloat = portrait ? 80 : 250
+        let stripeStep: CGFloat = portrait ? 110 : 150
+        let stripeGroupW: CGFloat = portrait ? 90 : 120
+        let hStripeX: CGFloat = portrait ? 700 : 1050
+        let yStripes: CGFloat = portrait ? 620 : 470
+        let yBars: CGFloat = portrait ? 430 : 300
+        let yGray: CGFloat = portrait ? 300 : 190
+        let barsX: CGFloat = portrait ? 100 : 250
+        let barW: CGFloat = portrait ? 125 : 137.5
+        let grayX: CGFloat = portrait ? 105 : 250
+        let grayW: CGFloat = portrait ? 90 : 100
+        let titleY: CGFloat = portrait ? 1130 : 800
+        let sideY: CGFloat = portrait ? 860 : 640
+
         // 背景(上が青空、下が砂色)
         let colors = [rgb(120, 180, 230), rgb(235, 220, 170)] as CFArray
         if let grad = CGGradient(colorsSpace: srgb, colors: colors, locations: [0, 1]) {
-            ctx.drawLinearGradient(grad, start: CGPoint(x: 0, y: CGFloat(H)), end: CGPoint(x: 0, y: 0), options: [])
+            ctx.drawLinearGradient(grad, start: CGPoint(x: 0, y: fh), end: CGPoint(x: 0, y: 0), options: [])
         }
         // 枠
         ctx.setStrokeColor(rgb(0, 0, 0))
         ctx.setLineWidth(12)
-        ctx.stroke(CGRect(x: 16, y: 16, width: W - 32, height: H - 32))
+        ctx.stroke(CGRect(x: 16, y: 16, width: fw - 32, height: fh - 32))
 
         // 4隅の色つき四角
         let corners: [(String, CGColor, CGPoint)] = [
-            ("TL", rgb(230, 30, 30), CGPoint(x: 40, y: CGFloat(H) - 190)),
-            ("TR", rgb(30, 180, 60), CGPoint(x: CGFloat(W) - 190, y: CGFloat(H) - 190)),
+            ("TL", rgb(230, 30, 30), CGPoint(x: 40, y: fh - 190)),
+            ("TR", rgb(30, 180, 60), CGPoint(x: fw - 190, y: fh - 190)),
             ("BL", rgb(40, 70, 230), CGPoint(x: 40, y: 40)),
-            ("BR", rgb(245, 215, 20), CGPoint(x: CGFloat(W) - 190, y: 40)),
+            ("BR", rgb(245, 215, 20), CGPoint(x: fw - 190, y: 40)),
         ]
         for (name, color, p) in corners {
             ctx.setFillColor(color)
@@ -318,38 +337,39 @@ enum PrintImage {
 
         // 上を示す三角と TOP
         ctx.setFillColor(rgb(0, 0, 0))
-        ctx.move(to: CGPoint(x: 800, y: CGFloat(H) - 40))
-        ctx.addLine(to: CGPoint(x: 740, y: CGFloat(H) - 120))
-        ctx.addLine(to: CGPoint(x: 860, y: CGFloat(H) - 120))
+        ctx.move(to: CGPoint(x: cx, y: fh - 40))
+        ctx.addLine(to: CGPoint(x: cx - 60, y: fh - 120))
+        ctx.addLine(to: CGPoint(x: cx + 60, y: fh - 120))
         ctx.closePath()
         ctx.fillPath()
-        drawText(ctx, "TOP", x: 800, y: CGFloat(H) - 190, size: 90, color: rgb(0, 0, 0))
-        drawText(ctx, "BOTTOM", x: 800, y: 80, size: 70, color: rgb(0, 0, 0))
-        drawText(ctx, "LEFT", x: 100, y: 640, size: 60, color: rgb(0, 0, 0), center: false)
-        drawText(ctx, "RIGHT", x: CGFloat(W) - 100, y: 640, size: 60, color: rgb(0, 0, 0), center: false, rightAlign: true)
+        drawText(ctx, "TOP", x: cx, y: fh - 190, size: 90, color: rgb(0, 0, 0))
+        drawText(ctx, "BOTTOM", x: cx, y: 80, size: 70, color: rgb(0, 0, 0))
+        drawText(ctx, "LEFT", x: 100, y: sideY, size: 60, color: rgb(0, 0, 0), center: false)
+        drawText(ctx, "RIGHT", x: fw - 100, y: sideY, size: 60, color: rgb(0, 0, 0), center: false, rightAlign: true)
 
         // 中央の題
-        drawText(ctx, "instax Link+", x: 800, y: 800, size: 120, color: rgb(20, 20, 20))
-        drawText(ctx, "PRINT TEST", x: 800, y: 690, size: 80, color: rgb(20, 20, 20))
+        drawText(ctx, "instax Link+", x: cx, y: titleY, size: 120, color: rgb(20, 20, 20))
+        drawText(ctx, "PRINT TEST", x: cx, y: titleY - 110, size: 80, color: rgb(20, 20, 20))
+        drawText(ctx, portrait ? "PORTRAIT" : "LANDSCAPE", x: cx, y: titleY - 200, size: 50, color: rgb(20, 20, 20))
 
         // 細かさを見る縞(縦縞と横縞。線の太さが 2,3,4,6,8 ピクセル)
         let pitches: [CGFloat] = [2, 3, 4, 6, 8]
-        var gx: CGFloat = 250
+        var gx: CGFloat = stripeX0
         for p in pitches {
             ctx.setFillColor(rgb(0, 0, 0))
             var x = gx
-            while x < gx + 120 {
-                ctx.fill(CGRect(x: x, y: 470, width: p, height: 110))
+            while x < gx + stripeGroupW {
+                ctx.fill(CGRect(x: x, y: yStripes, width: p, height: 110))
                 x += p * 2
             }
-            gx += 150
+            gx += stripeStep
         }
-        var gy: CGFloat = 470
+        var gy: CGFloat = yStripes
         for p in pitches {
             ctx.setFillColor(rgb(0, 0, 0))
             var y = gy
             while y < gy + 22 {
-                ctx.fill(CGRect(x: 1050, y: y, width: 300, height: p))
+                ctx.fill(CGRect(x: hStripeX, y: y, width: 300, height: p))
                 y += p * 2
             }
             gy += 22
@@ -360,13 +380,13 @@ enum PrintImage {
                     rgb(255, 0, 255), rgb(255, 0, 0), rgb(0, 0, 255), rgb(0, 0, 0)]
         for (i, c) in bars.enumerated() {
             ctx.setFillColor(c)
-            ctx.fill(CGRect(x: 250 + CGFloat(i) * 137.5, y: 300, width: 137.5, height: 130))
+            ctx.fill(CGRect(x: barsX + CGFloat(i) * barW, y: yBars, width: barW, height: 130))
         }
         // 灰色の階段(11段)
         for i in 0..<11 {
             let v = Int(Double(i) * 25.5)
             ctx.setFillColor(rgb(v, v, v))
-            ctx.fill(CGRect(x: 250 + CGFloat(i) * 100, y: 190, width: 100, height: 90))
+            ctx.fill(CGRect(x: grayX + CGFloat(i) * grayW, y: yGray, width: grayW, height: 90))
         }
 
         guard let img = ctx.makeImage() else { return Data() }

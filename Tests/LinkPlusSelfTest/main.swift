@@ -314,6 +314,11 @@ if let cg = PrintImage.decode(chart, maxPixel: 2400) {
     print("  (参考) ImageIO の素の出力: " + rows.joined(separator: "  "))
 }
 
+let chartPortrait = PrintImage.makeTestChart(portrait: true)
+let chartPortraitInfo = PrintImage.parseJPEG([UInt8](chartPortrait))
+check(chartPortraitInfo?.width == 1200 && chartPortraitInfo?.height == 1600, "縦長のテスト画像は 1200×1600")
+save("chart_portrait.jpg", chartPortrait)
+
 let simpleP = try PrintImage.prepare(source: chart, mode: .simple)
 let designP = try PrintImage.prepare(source: chart, mode: .design)
 print("  シンプル: " + simpleP.note)
@@ -409,6 +414,23 @@ do {
         save("portrait_prepared.jpg", p.jpeg)
     } else { check(false, "縦長の写真の変換に失敗") }
     if let p = try? PrintImage.prepare(source: landscape, mode: .simple) { save("quadrants_prepared.jpg", p.jpeg) }
+    // 実際に印刷に使う内蔵のテスト画像でも、4隅の色で向きを確かめる
+    if let p = try? PrintImage.prepare(source: chart, mode: .simple) {
+        let c = cornerColors(p.jpeg)
+        check(c == rotated, "横長のテスト画像(シンプル)の4隅: 左上=青・右上=赤・左下=黄・右下=緑(実際 \(c ?? []))")
+    }
+    if let p = try? PrintImage.prepare(source: chart, mode: .design) {
+        let c = cornerColors(p.jpeg)
+        check(c == rotated, "横長のテスト画像(Design Print)の4隅も同じ(実際 \(c ?? []))")
+    }
+    for mode in [PrintMode.simple, PrintMode.design] {
+        if let p = try? PrintImage.prepare(source: chartPortrait, mode: mode) {
+            let c = cornerColors(p.jpeg)
+            check(c == upright, "縦長のテスト画像(\(mode.label))は回さない: 左上=赤・右上=緑・左下=青・右下=黄(実際 \(c ?? []))")
+            check(p.jpeg.count <= mode.sizeCap, "縦長のテスト画像(\(mode.label)): \(p.jpeg.count) バイト ≤ \(mode.sizeCap)")
+            if mode == .simple { save("portrait_chart_simple.jpg", p.jpeg) } else { save("portrait_chart_design.jpg", p.jpeg) }
+        } else { check(false, "縦長のテスト画像の変換に失敗(\(mode.label))") }
+    }
     check((try? PrintImage.prepare(source: Data([1, 2, 3]), mode: .simple)) == nil, "画像でないデータは断る")
 }
 

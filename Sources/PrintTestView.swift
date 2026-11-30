@@ -17,8 +17,9 @@ struct PrintTestView: View {
 
     private func currentSource() -> Data? {
         switch printSource {
-        case 0: return PrintImage.makeTestChart()
-        case 1: return lab.lastPhotoData
+        case 0: return PrintImage.makeTestChart(portrait: false)
+        case 1: return PrintImage.makeTestChart(portrait: true)
+        case 2: return lab.lastPhotoData
         default: return pickedData
         }
     }
@@ -26,6 +27,7 @@ struct PrintTestView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
             Text("テスト9:Link+ に画像を送って、印刷できるか").font(.title2).bold()
+            Text("このアプリの版: \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?")").font(.footnote)
             Text("Link+ の電源を入れ、iPhone の公式アプリは閉じて(できれば iPhone の Bluetooth もオフにして)から使います。まず①で、つながるか・フィルムの残りが読めるかを調べます。②は、画像を最後まで送りますが、印刷の実行は送らないので、フィルムは減りません(プリンターが画像を受け取れるかを確かめられます)。③だけが、実際に印刷してフィルムを1枚使います。③のボタンは、下のスイッチをオンにすると出ます。")
             sourceSection
             Picker("印刷の種類", selection: $printModeIndex) {
@@ -57,15 +59,16 @@ struct PrintTestView: View {
     private var sourceSection: some View {
         VStack(alignment: .leading, spacing: 12) {
             Picker("印刷する絵", selection: $printSource) {
-                Text("内蔵のテスト画像").tag(0)
-                Text("カメラから受け取った最後の写真").tag(1)
-                Text("写真アプリから選ぶ").tag(2)
+                Text("テスト画像(横長)").tag(0)
+                Text("テスト画像(縦長)").tag(1)
+                Text("カメラの最後の写真").tag(2)
+                Text("写真アプリから").tag(3)
             }
             .pickerStyle(.segmented)
-            if printSource == 0 {
-                Text("向き・色・細かさを見るための図です。上下左右の文字と、4隅の色つき四角が入っています。")
+            if printSource == 0 || printSource == 1 {
+                Text("向き・色・細かさを見るための図です。上下左右の文字と、4隅の色つき四角(左上=赤・右上=緑・左下=青・右下=黄)が入っています。")
                     .font(.footnote)
-            } else if printSource == 1 {
+            } else if printSource == 2 {
                 Text(lab.lastPhotoData == nil
                      ? "まだ受け取った写真がありません。テスト7・8でカメラから写真を受け取ると、ここで使えます。"
                      : "最後に受け取った写真を使います。")
