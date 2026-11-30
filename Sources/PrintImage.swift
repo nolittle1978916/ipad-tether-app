@@ -127,7 +127,7 @@ enum PrintImage {
         var smallest = Int.max
         var q = 0.95
         var lastFail = 1.0
-        while q >= 0.30 {
+        while q >= 0.10 {
             if let d = encodeBaseline420(out, quality: q) {
                 smallest = min(smallest, d.count)
                 if d.count <= mode.sizeCap { best = (d, q); break }

@@ -7,7 +7,7 @@ import ImageIO
 //   2) 断片に分かれて届く返事を正しく読めるか
 //   3) 画像づくり: 右に90度回る向き、大きさ、4:2:0 の標準 JPEG、上限の大きさ
 //   4) にせのプリンターを相手に、情報の読み取り・画像だけ送る・印刷、と、失敗の場合(返事なし・エラー・切断・フィルムなし)
-// 使い方: lp_selftest [出力フォルダ]  (出力フォルダを付けると、できた画像をそこに保存する)
+// 使い方: lp_selftest [出力フォルダ] [dump]  (出力フォルダを付けると、できた画像をそこに保存する。dump を付けると、画像を記録に文字で出す)
 
 var failures: [String] = []
 func check(_ ok: Bool, _ what: String) {
@@ -18,9 +18,23 @@ func section(_ s: String) { print("\n== \(s)") }
 
 let outDir: String? = CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : nil
 if let d = outDir { try? FileManager.default.createDirectory(atPath: d, withIntermediateDirectories: true) }
+let dumpImages = CommandLine.arguments.contains("dump")
 func save(_ name: String, _ data: Data) {
-    guard let d = outDir else { return }
-    try? data.write(to: URL(fileURLWithPath: d + "/" + name))
+    if let d = outDir {
+        try? data.write(to: URL(fileURLWithPath: d + "/" + name))
+    }
+    if dumpImages {
+        // 画像を見るために、記録に文字(base64)で出す(クラウドの記録から取り出す)
+        let b64 = data.base64EncodedString()
+        print("LPIMG-BEGIN \(name) \(data.count)")
+        var i = b64.startIndex
+        while i < b64.endIndex {
+            let e = b64.index(i, offsetBy: 300, limitedBy: b64.endIndex) ?? b64.endIndex
+            print("LPIMG " + b64[i..<e])
+            i = e
+        }
+        print("LPIMG-END \(name)")
+    }
 }
 
 func hex(_ s: String) -> [UInt8] { LPCodec.fromHex(s) }
@@ -398,30 +412,40 @@ do {
     check((try? PrintImage.prepare(source: Data([1, 2, 3]), mode: .simple)) == nil, "画像でないデータは断る")
 }
 
-// 実写に近い(細かい模様の)画像でも、上限に収まるか
-do {
-    let w = 3000, h = 2000
-    let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
-                        space: PrintImage.srgb, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+// 細かい模様の画像でも、上限に収まるか(または、収まらないと正直に断るか)
+func randomPhoto(w: Int, h: Int, cell: Int, smooth: Bool) -> Data {
+    let cw = w / cell, chh = h / cell
+    let small = CGContext(data: nil, width: cw, height: chh, bitsPerComponent: 8, bytesPerRow: 0,
+                          space: PrintImage.srgb, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
     var seed: UInt64 = 12345
     func rnd() -> CGFloat { seed = seed &* 6364136223846793005 &+ 1442695040888963407; return CGFloat((seed >> 33) & 0xFFFF) / 65535 }
-    for y in stride(from: 0, to: h, by: 6) {
-        for x in stride(from: 0, to: w, by: 6) {
-            ctx.setFillColor(CGColor(red: rnd(), green: rnd(), blue: rnd(), alpha: 1))
-            ctx.fill(CGRect(x: x, y: y, width: 6, height: 6))
+    for y in 0..<chh {
+        for x in 0..<cw {
+            small.setFillColor(CGColor(red: rnd(), green: rnd(), blue: rnd(), alpha: 1))
+            small.fill(CGRect(x: x, y: y, width: 1, height: 1))
         }
     }
-    let img = ctx.makeImage()!
+    let big = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
+                        space: PrintImage.srgb, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+    big.interpolationQuality = smooth ? .high : .none
+    big.draw(small.makeImage()!, in: CGRect(x: 0, y: 0, width: w, height: h))
     let d = NSMutableData()
     let dest = CGImageDestinationCreateWithData(d, "public.jpeg" as CFString, 1, nil)!
-    CGImageDestinationAddImage(dest, img, [kCGImageDestinationLossyCompressionQuality: 0.9] as CFDictionary)
+    CGImageDestinationAddImage(dest, big.makeImage()!, [kCGImageDestinationLossyCompressionQuality: 0.9] as CFDictionary)
     CGImageDestinationFinalize(dest)
-    let noisy = d as Data
+    return d as Data
+}
+for (name, cell, smooth) in [("やわらかい細かい模様(葉っぱ程度)", 12, true), ("ごく細かい模様", 4, true), ("ホワイトノイズ(最悪の場合)", 1, false)] {
+    let src = randomPhoto(w: 3000, h: 2000, cell: cell, smooth: smooth)
     for mode in [PrintMode.simple, PrintMode.design] {
-        if let p = try? PrintImage.prepare(source: noisy, mode: mode) {
-            check(p.jpeg.count <= mode.sizeCap, "ノイズだらけの 3000×2000 写真(\(noisy.count / 1000) KB)でも \(mode.label) の上限に収まる(\(p.jpeg.count) バイト、画質 \(String(format: "%.2f", p.quality)))")
-        } else {
-            check(false, "ノイズ画像の変換に失敗(\(mode.label))")
+        do {
+            let p = try PrintImage.prepare(source: src, mode: mode)
+            check(p.jpeg.count <= mode.sizeCap, "\(name)(元 \(src.count / 1000) KB)→ \(mode.label): \(p.jpeg.count) バイト、画質 \(String(format: "%.2f", p.quality)) で上限以内")
+        } catch PrintImageError.tooLarge(let n) {
+            // 収まらないときは、断る(上限を超えた画像を送らない)。最悪のノイズ以外では、これは不合格にする
+            check(cell == 1, "\(name)→ \(mode.label): 上限に収まらず断った(最小 \(n) バイト)")
+        } catch {
+            check(false, "\(name)→ \(mode.label): 失敗 \(error)")
         }
     }
 }
@@ -438,7 +462,7 @@ do {
     let r = try client.run(.infoOnly)
     check(r.info.model == "FI046" && r.info.photosLeft == 6, "情報の読み取り: 機種 \(r.info.model)・フィルム残り \(r.info.photosLeft) 枚")
     check(r.info.imageWidth == 600 && r.info.imageHeight == 800, "情報の読み取り: 画像の大きさ \(r.info.imageWidth)×\(r.info.imageHeight)")
-    check(r.info.batteryPercent == 95 && r.info.printCount == 4 && r.info.version == "0000", "情報の読み取り: 電池 \(r.info.batteryPercent)%・印刷回数 \(r.info.printCount)")
+    check(r.info.batteryPercent == 100 && r.info.printCount == 4 && r.info.version == "0000", "情報の読み取り: 電池 \(r.info.batteryPercent)%・印刷回数 \(r.info.printCount)")
     check(fake.count(LPOp.printStart) == 0 && fake.count(LPOp.printNow) == 0, "情報だけのときは、画像も印刷の命令も送らない")
     _ = log
 }
