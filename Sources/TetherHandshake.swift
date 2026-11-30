@@ -4,6 +4,8 @@ import Network
 /// 富士フイルムのワイヤレステザー撮影の「出会い」の手順を試す(非公式の解析資料にもとづく仮説)。
 ///  1. iPad が TCP 51560 で待ち受ける。
 ///  2. iPad がカメラの UDP 51562 に「ここにいるよ」(PCSS)を送る(1秒おき)。
+///     住所が空欄のときや、カメラの住所が変わっていたときのために、iPad と同じ Wi-Fi の
+///     全部の住所(1〜254)にも同じ「ここにいるよ」を送る。
 ///  3. カメラが iPad の 51560 につないできて、自分の住所・名前・命令用ポートを名乗る。
 ///  4. iPad が「HTTP/1.1 200 OK」と返す。
 ///  5. iPad がカメラの命令用ポート(通常 55740)につなぎに行く。
@@ -23,6 +25,7 @@ final class TetherHandshake: ObservableObject, @unchecked Sendable {
     private var timer: DispatchSourceTimer?
     private var clients: [NWConnection] = []
     private var probes: [NWConnection] = []
+    private var sweep: [NWConnection] = []
     private var runID = 0
     private var startedAt = Date()
     private var gotCamera = false
@@ -31,10 +34,6 @@ final class TetherHandshake: ObservableObject, @unchecked Sendable {
     /// 画面のボタンから呼ぶ(メインスレッド)。
     func start(cameraHost rawHost: String) {
         let cameraHost = rawHost.trimmingCharacters(in: .whitespaces)
-        if cameraHost.isEmpty {
-            lines = ["カメラの住所(IPアドレス)を入れてください"]
-            return
-        }
         lines = []
         isRunning = true
         queue.async { [self] in begin(cameraHost) }
@@ -63,6 +62,7 @@ final class TetherHandshake: ObservableObject, @unchecked Sendable {
         udp?.cancel(); udp = nil
         clients.forEach { $0.cancel() }; clients = []
         probes.forEach { $0.cancel() }; probes = []
+        sweep.forEach { $0.cancel() }; sweep = []
     }
 
     private func finishRun() {
@@ -88,7 +88,11 @@ final class TetherHandshake: ObservableObject, @unchecked Sendable {
             return
         }
         let myIP = NetworkScanner.text(ip)
-        log("このiPadの住所: \(myIP) / カメラの住所: \(cameraHost)")
+        if cameraHost.isEmpty {
+            log("このiPadの住所: \(myIP) / カメラの住所: 指定なし(同じ Wi-Fi の全部の住所に送ります)")
+        } else {
+            log("このiPadの住所: \(myIP) / カメラの住所: \(cameraHost)(同じ Wi-Fi の全部の住所にも送ります)")
+        }
 
         // 1. TCP 51560 で待ち受ける
         do {
@@ -113,18 +117,35 @@ final class TetherHandshake: ObservableObject, @unchecked Sendable {
         }
 
         // 2. UDP 51562 に「ここにいるよ」を1秒おきに送る
-        let u = NWConnection(host: NWEndpoint.Host(cameraHost), port: NWEndpoint.Port(integerLiteral: 51562), using: .udp)
-        u.stateUpdateHandler = { [weak self] state in
-            switch state {
-            case .ready: self?.log("UDP(51562)の準備ができました。1秒おきに「ここにいるよ」を送ります")
-            case .failed(let e): self?.log("UDPが失敗: \(e)")
-            case .waiting(let e): self?.log("UDPが待ち状態: \(e)")
-            default: break
+        var u: NWConnection?
+        if !cameraHost.isEmpty {
+            let c = NWConnection(host: NWEndpoint.Host(cameraHost), port: NWEndpoint.Port(integerLiteral: 51562), using: .udp)
+            c.stateUpdateHandler = { [weak self] state in
+                switch state {
+                case .ready: self?.log("UDP(51562)の準備ができました。1秒おきに「ここにいるよ」を送ります")
+                case .failed(let e): self?.log("UDPが失敗: \(e)")
+                case .waiting(let e): self?.log("UDPが待ち状態: \(e)")
+                default: break
+                }
             }
+            c.start(queue: queue)
+            udp = c
+            u = c
         }
-        u.start(queue: queue)
-        udp = u
+        // 同じ Wi-Fi の全部の住所(1〜254)用。カメラの住所が変わっていても、どれかに届く。
+        let base = ip & 0xFFFF_FF00
+        for last in 1...254 {
+            let addr = base | UInt32(last)
+            if addr == ip { continue }
+            let text = NetworkScanner.text(addr)
+            if text == cameraHost { continue }
+            let c = NWConnection(host: NWEndpoint.Host(text), port: NWEndpoint.Port(integerLiteral: 51562), using: .udp)
+            c.start(queue: queue)
+            sweep.append(c)
+        }
+        log("同じ Wi-Fi の \(sweep.count) か所の住所(\(NetworkScanner.text(base + 1)) から \(NetworkScanner.text(base + 254)))にも送ります")
 
+        let unicast = u
         let payload = Data("DISCOVERY * HTTP/1.1\r\nHOST: \(myIP)\r\nMX: 5\r\nSERVICE: PCSS/1.0\r\n".utf8)
         var sent = 0
         let t = DispatchSource.makeTimerSource(queue: queue)
@@ -144,13 +165,17 @@ final class TetherHandshake: ObservableObject, @unchecked Sendable {
             if self.gotCamera { return }
             sent += 1
             let n = sent
-            u.send(content: payload, completion: .contentProcessed({ [weak self] error in
-                if let error = error {
-                    if n <= 3 { self?.log("UDP送信エラー: \(error)") }
-                } else if n == 1 || n % 15 == 0 {
-                    self?.log("「ここにいるよ」を\(n)回送りました")
-                }
-            }))
+            if n == 1 || n % 15 == 0 {
+                self.log("「ここにいるよ」を\(n)回送りました")
+            }
+            if let u = unicast {
+                u.send(content: payload, completion: .contentProcessed({ [weak self] error in
+                    if let error = error, n <= 3 { self?.log("UDP送信エラー: \(error)") }
+                }))
+            }
+            for c in self.sweep {
+                c.send(content: payload, completion: .idempotent)
+            }
         }
         t.resume()
         timer = t
@@ -204,6 +229,7 @@ final class TetherHandshake: ObservableObject, @unchecked Sendable {
             log("DSCPORT が見つからないので、命令用ポートは 55740 と仮定します")
         }
         var host = cameraHost
+        if host.isEmpty { host = TetherHandshake.remoteHost(conn) }
         if let i = tokens.firstIndex(of: "DSC"), i + 1 < tokens.count {
             host = tokens[i + 1]
             log("カメラが名乗った住所: \(host)")
@@ -260,6 +286,14 @@ final class TetherHandshake: ObservableObject, @unchecked Sendable {
         probes.append(c)
         log("命令用ポート \(host):\(port) へつなぎに行きます...")
         queue.asyncAfter(deadline: .now() + 6.0) { finish("命令用ポート \(port) から6秒間返事がありませんでした") }
+    }
+
+    /// つないできた相手の住所(例: "192.168.1.38:49152" から "192.168.1.38" を取り出す)
+    private static func remoteHost(_ conn: NWConnection) -> String {
+        var t = "\(conn.endpoint)"
+        if let i = t.lastIndex(of: ":") { t = String(t[..<i]) }
+        if let i = t.firstIndex(of: "%") { t = String(t[..<i]) }
+        return t
     }
 
     private static func show(_ data: Data) -> String {
