@@ -1,0 +1,590 @@
+import Foundation
+import CoreGraphics
+import ImageIO
+
+// Link+ 印刷の動作確認(クラウドの Mac で自動実行。本物のプリンターとフィルムは使わない)。
+//   1) 枠の作り方が、公式アプリの通信記録(本物)のバイト列と一致するか
+//   2) 断片に分かれて届く返事を正しく読めるか
+//   3) 画像づくり: 右に90度回る向き、大きさ、4:2:0 の標準 JPEG、上限の大きさ
+//   4) にせのプリンターを相手に、情報の読み取り・画像だけ送る・印刷、と、失敗の場合(返事なし・エラー・切断・フィルムなし)
+// 使い方: lp_selftest [出力フォルダ]  (出力フォルダを付けると、できた画像をそこに保存する)
+
+var failures: [String] = []
+func check(_ ok: Bool, _ what: String) {
+    print(ok ? "  OK  \(what)" : "  NG  \(what)")
+    if !ok { failures.append(what) }
+}
+func section(_ s: String) { print("\n== \(s)") }
+
+let outDir: String? = CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : nil
+if let d = outDir { try? FileManager.default.createDirectory(atPath: d, withIntermediateDirectories: true) }
+func save(_ name: String, _ data: Data) {
+    guard let d = outDir else { return }
+    try? data.write(to: URL(fileURLWithPath: d + "/" + name))
+}
+
+func hex(_ s: String) -> [UInt8] { LPCodec.fromHex(s) }
+func hexOf(_ b: [UInt8]) -> String { b.map { String(format: "%02x", $0) }.joined() }
+
+// MARK: 1) 記録(本物)と同じバイト列になるか
+
+section("1) 枠の作り方(公式アプリの通信記録との一致)")
+let ledColors = "111111222222333333444444555555666666777777888888999999aaaaaabbbbbbccccccddddddeeeeeeffffffeeeeeeddddddccccccbbbbbbaaaaaa999999888888777777666666555555444444333333222222111111"
+let golden: [(String, UInt16, [UInt8], String)] = [
+    ("対応情報 0000", 0x0000, [], "41620007000055"),
+    ("機器情報 1", 0x0001, [1], "4162000800010152"),
+    ("機器情報 2", 0x0001, [2], "4162000800010251"),
+    ("機器情報 3", 0x0001, [3], "4162000800010350"),
+    ("状態 0", 0x0002, [0], "4162000800020052"),
+    ("状態 1", 0x0002, [1], "4162000800020151"),
+    ("状態 2", 0x0002, [2], "4162000800020250"),
+    ("状態 3", 0x0002, [3], "416200080002034f"),
+    ("追加情報 0", 0x3010, [0], "4162000830100014"),
+    ("追加情報 1", 0x3010, [1], "4162000830100113"),
+    ("命令3002", 0x3002, [2, 3], "41620009300202031c"),
+    ("ランプ 3003", 0x3003, hex("001e0aff000000" + ledColors), "416200653003001e0aff000000" + ledColors + "ca"),
+    ("接続設定 0103", 0x0103, hex("000c000c00000190"), "4162000f0103000c000c00000190a0"),
+    ("開始(シンプル 58033)", 0x1000, [0x02, 0x08, 0x00, 0x00] + LPCodec.be32(58033), "4162000f1000020800000000e2b1a0"),
+    ("開始(Design 110803)", 0x1000, [0x02, 0x08, 0x01, 0x00] + LPCodec.be32(110803), "4162000f1000020801000001b0d3ae"),
+    ("終わり 1002", 0x1002, [], "41620007100243"),
+    ("印刷 1080", 0x1080, [], "416200071080c5"),
+]
+for (name, op, payload, expected) in golden {
+    let built = hexOf(LPCodec.build(op: op, payload: payload))
+    check(built == expected, "\(name): 記録と同じ枠(\(built.count / 2) バイト)")
+}
+// 画像データの枠: 長さ 0x038F=911, 見出し 41 62 03 8f 10 01, 先頭に番号
+do {
+    var chunk = [UInt8](repeating: 0x5A, count: 900)
+    chunk[0] = 0xFF
+    let f = LPCodec.build(op: LPOp.printData, payload: LPCodec.be32(0x40) + chunk)
+    check(f.count == 911 && hexOf(Array(f[0..<10])) == "4162038f10010000" + "0040", "画像データの枠の見出し・長さ・番号が記録と同じ形(911バイト)")
+    var sum = 0
+    for b in f { sum += Int(b) }
+    check(sum & 255 == 255, "画像データの枠のチェックが合う")
+    let parts = LPCodec.split(f, size: 244)
+    check(parts.map { $0.count } == [244, 244, 244, 179], "911バイトの枠を 244 バイトずつに分けると 244,244,244,179(記録と同じ)")
+    check(Array(parts.joined()) == f, "分けた断片をつなぐと元の枠に戻る")
+}
+
+section("2) 届いた返事の読み方")
+do {
+    // 記録の返事(本物)
+    var p = LPStreamParser()
+    let f = p.feed(hex("6142000c10000000000384b9"))
+    check(f.count == 1 && f[0].op == 0x1000 && hexOf(f[0].payload) == "0000000384", "開始の返事 00 00000384(=900)を読めた")
+    let st = LinkPlusClient.parseStatus(hex("00023400000c00000000"))
+    check(st?.photosLeft == 4 && st?.charging == false && hexOf(st?.tail ?? []) == "00000c00000000", "状態の返事 34 → フィルム残り 4 枚")
+    let st2 = LinkPlusClient.parseStatus(hex("000235127f0c00000000"))
+    check(st2?.photosLeft == 5 && hexOf(st2?.tail ?? []) == "127f0c00000000", "状態の返事(印刷中)を読めた")
+}
+do {
+    // 切れ切れ・まとまって届く・ごみ・チェック違い
+    let a = hexOf(LPCodec.build(op: 0x1001, payload: hex("0000000100"), header: LPCodec.fromPrinter))
+    let b = hexOf(LPCodec.build(op: 0x1002, payload: hex("00"), header: LPCodec.fromPrinter))
+    var bad = LPCodec.build(op: 0x1080, payload: hex("0010"), header: LPCodec.fromPrinter)
+    bad[bad.count - 1] = bad[bad.count - 1] &+ 1
+    let stream = hex("deadbeef61") + hex(a) + bad + hex(b) + hex(a)
+    for size in [1, 2, 3, 5, 7, 20, 1000] {
+        var p = LPStreamParser()
+        var got: [LPFrame] = []
+        for part in LPCodec.split(stream, size: size) { got.append(contentsOf: p.feed(part)) }
+        check(got.count == 3 && got[0].op == 0x1001 && got[1].op == 0x1002 && got[2].op == 0x1001 && p.badChecksum == 1,
+              "\(size)バイトずつ届いても(ごみ・チェック違い入りで)3枠を正しく読めた")
+    }
+}
+
+// MARK: にせのプリンター
+
+final class FakePrinter: LPTransport {
+    var onReceive: (([UInt8]) -> Void)?
+    var onDisconnect: ((String) -> Void)?
+
+    // 設定
+    var filmLeft = 6
+    var chunkSize = 900
+    var dropAckAtIndex: Int?
+    var errorAtIndex: Int?
+    var disconnectAtIndex: Int?
+    var rejectStart = false
+    var notifySize = 20
+    var printStatusPolls = 3
+    var neverFinish = false
+
+    // 記録
+    private(set) var received: [LPFrame] = []
+    private(set) var image: [UInt8] = []
+    private(set) var declaredSize = 0
+    private(set) var designFlag = 255
+    private(set) var startPayload: [UInt8] = []
+    private(set) var indexErrors = 0
+    private(set) var chunkLengths = Set<Int>()
+    private(set) var gotPrint = false
+    private(set) var padIsZero = true
+    private(set) var parserBad = 0
+
+    private var parser = LPStreamParser(header: LPCodec.toPrinter)
+    private var expectedIndex = 0
+    private var state = 0   // 0=待機 1=画像を受け取った 2=印刷中
+    private var printPolls = 0
+    private let queue = DispatchQueue(label: "fakeprinter")
+
+    func send(_ frame: [UInt8]) {
+        queue.async { [self] in
+            // 実機と同じく、断片に分けて届く
+            for part in LPCodec.split(frame, size: 244) {
+                for f in parser.feed(part) {
+                    received.append(f)
+                    respond(f)
+                }
+            }
+            parserBad = parser.badChecksum
+        }
+    }
+
+    func drain() { queue.sync {} }
+
+    func ops() -> [UInt16] { drain(); return received.map { $0.op } }
+    func count(_ op: UInt16) -> Int { drain(); return received.filter { $0.op == op }.count }
+    func first(_ op: UInt16) -> LPFrame? { drain(); return received.first { $0.op == op } }
+
+    private func reply(_ op: UInt16, _ payload: [UInt8]) {
+        let bytes = LPCodec.build(op: op, payload: payload, header: LPCodec.fromPrinter)
+        for part in LPCodec.split(bytes, size: notifySize) { onReceive?(part) }
+    }
+
+    private func statusPayload() -> [UInt8] {
+        var film = filmLeft
+        var tail: [UInt8]
+        switch state {
+        case 1:
+            tail = [0x00, 0x00, 0x10, 0, 0, 0, 0]
+        case 2:
+            printPolls += 1
+            if neverFinish || printPolls <= printStatusPolls {
+                tail = [0x12, 0x7f, 0x10, 0, 0, 0, 0]
+            } else if printPolls <= printStatusPolls + 2 {
+                tail = [0x12, 0x7f, 0x0c, 0, 0, 0, 0]
+            } else {
+                filmLeft -= 1
+                film = filmLeft
+                state = 0
+                tail = [0x00, 0x00, 0x0c, 0, 0, 0, 0]
+            }
+        default:
+            tail = [0x00, 0x00, 0x0c, 0, 0, 0, 0]
+        }
+        return [0x00, 0x02, UInt8(film & 15)] + tail
+    }
+
+    private func respond(_ f: LPFrame) {
+        let p = f.payload
+        switch f.op {
+        case LPOp.versionInfo:
+            reply(f.op, hex("000100020000000000"))
+        case LPOp.deviceInfo:
+            switch p.first ?? 0 {
+            case 1: reply(f.op, [0x00, 0x01, 0x05] + Array("FI046".utf8))
+            case 2: reply(f.op, [0x00, 0x02, 0x0a] + Array("A000000000".utf8))
+            default: reply(f.op, [0x00, 0x03, 0x04] + Array("0000".utf8))
+            }
+        case LPOp.functionInfo:
+            switch p.first ?? 0 {
+            case 0: reply(f.op, hex("000002580320024b0004b00001000000"))
+            case 1: reply(f.op, hex("000103640010"))
+            case 2: reply(f.op, statusPayload())
+            default: reply(f.op, hex("00030000000400000001"))
+            }
+        case LPOp.extra:
+            reply(f.op, p.first == 0 ? hex("0000c5c0010500000000") : hex("0001000000050100010001000000"))
+        case LPOp.unknown3002:
+            reply(f.op, hex("0003"))
+        case LPOp.led:
+            reply(f.op, [0x00])
+        case LPOp.bleSetup:
+            reply(f.op, [0x00])
+        case LPOp.printStart:
+            startPayload = p
+            if rejectStart { reply(f.op, [0x01, 0, 0, 0, 0]); return }
+            designFlag = p.count > 2 ? Int(p[2]) : -1
+            declaredSize = LPCodec.readBE32(p, at: 4) ?? 0
+            image = []
+            expectedIndex = 0
+            reply(f.op, [0x00] + LPCodec.be32(chunkSize))
+        case LPOp.printData:
+            guard p.count >= 4, let idx = LPCodec.readBE32(p, at: 0) else { return }
+            if idx != expectedIndex { indexErrors += 1 }
+            if idx == disconnectAtIndex { onDisconnect?("にせのプリンターが切れました"); return }
+            if idx == dropAckAtIndex { return }
+            if idx == errorAtIndex { reply(f.op, [0x01] + LPCodec.be32(idx)); return }
+            chunkLengths.insert(p.count - 4)
+            image.append(contentsOf: p[4...])
+            expectedIndex += 1
+            reply(f.op, [0x00] + LPCodec.be32(idx))
+        case LPOp.printEnd:
+            if image.count >= declaredSize {
+                padIsZero = image[declaredSize...].allSatisfy { $0 == 0 }
+                image = Array(image[0..<declaredSize])
+            }
+            state = 1
+            reply(f.op, [0x00])
+        case LPOp.printNow:
+            gotPrint = true
+            if state == 1 { state = 2; printPolls = 0 }
+            reply(f.op, [0x00, 0x10])
+        default:
+            break
+        }
+    }
+}
+
+final class LogBox {
+    private let lock = NSLock()
+    private(set) var lines: [String] = []
+    func add(_ s: String) { lock.lock(); lines.append(s); lock.unlock() }
+    func contains(_ s: String) -> Bool { lock.lock(); defer { lock.unlock() }; return lines.contains { $0.contains(s) } }
+}
+
+func makeClient(_ fake: FakePrinter, preamble: Bool = false, chunkTimeout: TimeInterval = 3) -> (LinkPlusClient, LogBox) {
+    let log = LogBox()
+    var o = LinkPlusClient.Options()
+    o.replyTimeout = 3
+    o.startTimeout = 3
+    o.chunkTimeout = chunkTimeout
+    o.endTimeout = 3
+    o.finishTimeout = 10
+    o.pollInterval = 0.02
+    o.sendPreamble = preamble
+    return (LinkPlusClient(transport: fake, options: o) { log.add($0) }, log)
+}
+
+func expectError(_ what: String, _ kind: String, _ body: () throws -> Void) {
+    do {
+        try body()
+        check(false, "\(what): エラーになるはずが、ならなかった")
+    } catch let e as LPError {
+        let k: String
+        switch e {
+        case .timeout: k = "timeout"
+        case .printer: k = "printer"
+        case .disconnected: k = "disconnected"
+        case .refused: k = "refused"
+        }
+        check(k == kind, "\(what): \(kind) のエラーになった(実際: \(k) / \(e))")
+    } catch {
+        check(false, "\(what): 想定外のエラー \(error)")
+    }
+}
+
+// 画像づくり(会話のテストでも使うので、先に作る)
+section("3) 画像づくり")
+let chart = PrintImage.makeTestChart()
+check(chart.count > 10_000, "内蔵のテスト画像ができた(\(chart.count) バイト)")
+let chartInfo = PrintImage.parseJPEG([UInt8](chart))
+check(chartInfo?.width == 1600 && chartInfo?.height == 1200, "内蔵のテスト画像は 1600×1200")
+save("chart.jpg", chart)
+
+// ImageIO が、画質ごとに 4:2:0 / 4:4:4 のどちらで書くかを記録に残す(調べるため)
+if let cg = PrintImage.decode(chart, maxPixel: 2400) {
+    var rows: [String] = []
+    for q in [0.5, 0.7, 0.8, 0.9, 0.95, 1.0] {
+        let d = NSMutableData()
+        if let dest = CGImageDestinationCreateWithData(d, "public.jpeg" as CFString, 1, nil) {
+            CGImageDestinationAddImage(dest, cg, [kCGImageDestinationLossyCompressionQuality: q] as CFDictionary)
+            CGImageDestinationFinalize(dest)
+            let info = PrintImage.parseJPEG([UInt8](d as Data))
+            let comps = (info?.components ?? []).map { "\($0.h)x\($0.v)" }.joined(separator: "/")
+            rows.append("q\(q)=\(d.length)B[\(comps)]\(info?.hasICC == true ? "+ICC" : "")")
+        }
+    }
+    print("  (参考) ImageIO の素の出力: " + rows.joined(separator: "  "))
+}
+
+let simpleP = try PrintImage.prepare(source: chart, mode: .simple)
+let designP = try PrintImage.prepare(source: chart, mode: .design)
+print("  シンプル: " + simpleP.note)
+print("  Design  : " + designP.note)
+save("simple_prepared.jpg", simpleP.jpeg)
+save("design_prepared.jpg", designP.jpeg)
+for (label, prep, mode) in [("シンプル", simpleP, PrintMode.simple), ("Design Print", designP, PrintMode.design)] {
+    let bytes = [UInt8](prep.jpeg)
+    let info = PrintImage.parseJPEG(bytes)
+    check(info?.width == mode.width && info?.height == mode.height, "\(label): 大きさ \(mode.width)×\(mode.height)(実際 \(info?.width ?? 0)×\(info?.height ?? 0))")
+    check(info?.isBaseline == true && info?.isProgressive == false, "\(label): 標準(ベースライン)の JPEG")
+    check(info?.is420 == true, "\(label): 4:2:0")
+    check(info?.hasICC == false && !(info?.markers.contains(0xE1) ?? true), "\(label): 色情報・撮影情報(ICC・EXIF)が入っていない")
+    check(bytes.count <= mode.sizeCap, "\(label): \(bytes.count) バイト ≤ 上限 \(mode.sizeCap)")
+    check(bytes.first == 0xFF && bytes[1] == 0xD8 && bytes[bytes.count - 2] == 0xFF && bytes.last == 0xD9, "\(label): 先頭が FFD8・末尾が FFD9")
+}
+
+// 向き: 4隅の色で確かめる
+func quadrantJPEG(w: Int, h: Int, orientation: Int?) -> Data {
+    let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
+                        space: PrintImage.srgb, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+    func fill(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat, _ x: Int, _ y: Int) {
+        ctx.setFillColor(CGColor(red: r, green: g, blue: b, alpha: 1))
+        ctx.fill(CGRect(x: x, y: y, width: w / 2, height: h / 2))
+    }
+    fill(1, 0, 0, 0, h / 2)        // 左上 赤
+    fill(0, 0.8, 0, w / 2, h / 2)  // 右上 緑
+    fill(0, 0, 1, 0, 0)            // 左下 青
+    fill(1, 1, 0, w / 2, 0)        // 右下 黄
+    let img = ctx.makeImage()!
+    let d = NSMutableData()
+    let dest = CGImageDestinationCreateWithData(d, "public.jpeg" as CFString, 1, nil)!
+    var props: [CFString: Any] = [kCGImageDestinationLossyCompressionQuality: 0.95]
+    if let o = orientation { props[kCGImagePropertyOrientation] = o }
+    CGImageDestinationAddImage(dest, img, props as CFDictionary)
+    CGImageDestinationFinalize(dest)
+    return d as Data
+}
+
+func cornerColors(_ jpeg: Data) -> [String]? {
+    guard let src = CGImageSourceCreateWithData(jpeg as CFData, nil),
+          let img = CGImageSourceCreateImageAtIndex(src, 0, nil) else { return nil }
+    let w = img.width
+    let h = img.height
+    var buf = [UInt8](repeating: 0, count: w * h * 4)
+    let ok: Bool = buf.withUnsafeMutableBytes { raw in
+        guard let ctx = CGContext(data: raw.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                                  space: PrintImage.srgb, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+        ctx.draw(img, in: CGRect(x: 0, y: 0, width: w, height: h))
+        return true
+    }
+    guard ok else { return nil }
+    func classify(_ x: Int, _ y: Int) -> String {
+        let i = (y * w + x) * 4
+        let r = Int(buf[i]), g = Int(buf[i + 1]), b = Int(buf[i + 2])
+        let refs: [(String, Int, Int, Int)] = [("赤", 255, 0, 0), ("緑", 0, 204, 0), ("青", 0, 0, 255), ("黄", 255, 255, 0)]
+        var best = ("?", Int.max)
+        for (n, rr, gg, bb) in refs {
+            let dist = (r - rr) * (r - rr) + (g - gg) * (g - gg) + (b - bb) * (b - bb)
+            if dist < best.1 { best = (n, dist) }
+        }
+        return best.0
+    }
+    let mx = w / 12
+    let my = h / 12
+    // 順番: 左上, 右上, 左下, 右下(画面で見たとおり)
+    return [classify(mx, my), classify(w - 1 - mx, my), classify(mx, h - 1 - my), classify(w - 1 - mx, h - 1 - my)]
+}
+
+do {
+    let landscape = quadrantJPEG(w: 1500, h: 1000, orientation: nil)
+    let exif6 = quadrantJPEG(w: 1500, h: 1000, orientation: 6)
+    let portrait = quadrantJPEG(w: 1000, h: 1500, orientation: nil)
+    let rotated = ["青", "赤", "黄", "緑"]   // 左上, 右上, 左下, 右下: 元の 左下→左上, 左上→右上, 右下→左下, 元の 右上→右下
+    let upright = ["赤", "緑", "青", "黄"]
+    if let p = try? PrintImage.prepare(source: landscape, mode: .simple) {
+        let c = cornerColors(p.jpeg)
+        check(c == rotated, "横長の写真は右に90度回る(出力の4隅 \(c ?? []) = 期待 \(rotated))")
+        check(PrintImage.parseJPEG([UInt8](p.jpeg))?.width == 600 && PrintImage.parseJPEG([UInt8](p.jpeg))?.height == 800, "横長 → 600×800")
+    } else { check(false, "横長の写真の変換に失敗") }
+    if let p = try? PrintImage.prepare(source: landscape, mode: .design) {
+        let c = cornerColors(p.jpeg)
+        check(c == rotated, "Design Print でも同じ向きに回る(出力の4隅 \(c ?? []))")
+        check(PrintImage.parseJPEG([UInt8](p.jpeg))?.height == 1600, "横長 → 600×1600")
+    } else { check(false, "Design Print の変換に失敗") }
+    if let p = try? PrintImage.prepare(source: exif6, mode: .simple) {
+        let c = cornerColors(p.jpeg)
+        check(c == rotated, "向き情報(EXIF 6=右に90度)つきの写真も、見た目のとおりに扱う(出力の4隅 \(c ?? []))")
+    } else { check(false, "EXIF つきの写真の変換に失敗") }
+    if let p = try? PrintImage.prepare(source: portrait, mode: .simple) {
+        let c = cornerColors(p.jpeg)
+        check(c == upright, "縦長の写真は回さない(出力の4隅 \(c ?? []))")
+        save("portrait_prepared.jpg", p.jpeg)
+    } else { check(false, "縦長の写真の変換に失敗") }
+    if let p = try? PrintImage.prepare(source: landscape, mode: .simple) { save("quadrants_prepared.jpg", p.jpeg) }
+    check((try? PrintImage.prepare(source: Data([1, 2, 3]), mode: .simple)) == nil, "画像でないデータは断る")
+}
+
+// 実写に近い(細かい模様の)画像でも、上限に収まるか
+do {
+    let w = 3000, h = 2000
+    let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
+                        space: PrintImage.srgb, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+    var seed: UInt64 = 12345
+    func rnd() -> CGFloat { seed = seed &* 6364136223846793005 &+ 1442695040888963407; return CGFloat((seed >> 33) & 0xFFFF) / 65535 }
+    for y in stride(from: 0, to: h, by: 6) {
+        for x in stride(from: 0, to: w, by: 6) {
+            ctx.setFillColor(CGColor(red: rnd(), green: rnd(), blue: rnd(), alpha: 1))
+            ctx.fill(CGRect(x: x, y: y, width: 6, height: 6))
+        }
+    }
+    let img = ctx.makeImage()!
+    let d = NSMutableData()
+    let dest = CGImageDestinationCreateWithData(d, "public.jpeg" as CFString, 1, nil)!
+    CGImageDestinationAddImage(dest, img, [kCGImageDestinationLossyCompressionQuality: 0.9] as CFDictionary)
+    CGImageDestinationFinalize(dest)
+    let noisy = d as Data
+    for mode in [PrintMode.simple, PrintMode.design] {
+        if let p = try? PrintImage.prepare(source: noisy, mode: mode) {
+            check(p.jpeg.count <= mode.sizeCap, "ノイズだらけの 3000×2000 写真(\(noisy.count / 1000) KB)でも \(mode.label) の上限に収まる(\(p.jpeg.count) バイト、画質 \(String(format: "%.2f", p.quality)))")
+        } else {
+            check(false, "ノイズ画像の変換に失敗(\(mode.label))")
+        }
+    }
+}
+
+// MARK: 会話
+
+section("4) にせのプリンターとの会話(フィルムは使わない)")
+let simpleBytes = [UInt8](simpleP.jpeg)
+let designBytes = [UInt8](designP.jpeg)
+
+do {
+    let fake = FakePrinter()
+    let (client, log) = makeClient(fake)
+    let r = try client.run(.infoOnly)
+    check(r.info.model == "FI046" && r.info.photosLeft == 6, "情報の読み取り: 機種 \(r.info.model)・フィルム残り \(r.info.photosLeft) 枚")
+    check(r.info.imageWidth == 600 && r.info.imageHeight == 800, "情報の読み取り: 画像の大きさ \(r.info.imageWidth)×\(r.info.imageHeight)")
+    check(r.info.batteryPercent == 95 && r.info.printCount == 4 && r.info.version == "0000", "情報の読み取り: 電池 \(r.info.batteryPercent)%・印刷回数 \(r.info.printCount)")
+    check(fake.count(LPOp.printStart) == 0 && fake.count(LPOp.printNow) == 0, "情報だけのときは、画像も印刷の命令も送らない")
+    _ = log
+}
+
+for (label, bytes, design, flag) in [("シンプル", simpleBytes, false, 0), ("Design Print", designBytes, true, 1)] {
+    let fake = FakePrinter()
+    let (client, log) = makeClient(fake)
+    do {
+        let r = try client.run(.sendOnly(jpeg: bytes, design: design))
+        let ops = fake.ops()
+        let expectedChunks = (bytes.count + 899) / 900
+        check(fake.count(LPOp.printNow) == 0 && !fake.gotPrint, "\(label) 送るだけ: 印刷の実行(0x1080)を送っていない")
+        check(fake.count(LPOp.printData) == expectedChunks && r.chunksSent == expectedChunks, "\(label) 送るだけ: 画像データ \(expectedChunks) 個を送った")
+        check(fake.image == bytes, "\(label) 送るだけ: プリンターが組み立てた画像が、送った JPEG と1バイトも違わない(\(bytes.count) バイト)")
+        check(fake.padIsZero && fake.indexErrors == 0, "\(label) 送るだけ: 最後の余りは 0 で埋め、番号は 0 から順番どおり")
+        check(fake.designFlag == flag && fake.declaredSize == bytes.count, "\(label) 送るだけ: 開始命令の種類=\(flag)・大きさ=\(bytes.count)")
+        check(fake.startPayload.count == 8 && Array(fake.startPayload[0..<2]) == [0x02, 0x08], "\(label) 送るだけ: 開始命令の先頭は 02 08")
+        let head = Array(ops.prefix(10))
+        check(head == [0x0000, 0x0001, 0x0001, 0x0001, 0x0002, 0x0002, 0x0002, 0x0002, 0x0103, 0x1000], "\(label) 送るだけ: 命令の順番が記録と同じ(情報→接続設定→開始)")
+        check(ops.suffix(2) == [0x1002, 0x0002], "\(label) 送るだけ: 最後は 終わり(0x1002)→状態の確認")
+        check(r.filmBefore == 6 && r.filmAfter == 6 && r.statusTails.first == "00001000000000", "\(label) 送るだけ: フィルム 6 枚のまま、受け取り後の状態は 00 00 10")
+        check(!r.finishedPrinting && !r.sentPrintCommand, "\(label) 送るだけ: 印刷していない")
+        check(log.contains("印刷の実行は送っていません") || r.summary.contains("印刷の実行は送っていません"), "\(label) 送るだけ: 結果の文に「印刷の実行は送っていません」と出る")
+    } catch {
+        check(false, "\(label) 送るだけ: 失敗 \(error)")
+    }
+}
+
+for (label, bytes, design, flag) in [("シンプル", simpleBytes, false, 0), ("Design Print", designBytes, true, 1)] {
+    let fake = FakePrinter()
+    let (client, _) = makeClient(fake)
+    do {
+        let r = try client.run(.print(jpeg: bytes, design: design))
+        let ops = fake.ops()
+        check(fake.count(LPOp.printNow) == 1, "\(label) 印刷: 印刷の実行(0x1080)を1回だけ送った")
+        check(fake.image == bytes && fake.designFlag == flag, "\(label) 印刷: 画像は一致・種類=\(flag)")
+        check(r.finishedPrinting && r.filmBefore == 6 && r.filmAfter == 5, "\(label) 印刷: フィルム 6 → 5 を確認して終わった(\(r.summary))")
+        check(r.statusTails.contains("127f1000000000") && r.statusTails.contains("127f0c00000000"), "\(label) 印刷: 印刷中の状態(12 7f 10 → 12 7f 0c)を見た")
+        if let i = ops.firstIndex(of: 0x1080), let e = ops.firstIndex(of: 0x1002) {
+            check(e < i, "\(label) 印刷: 終わり(0x1002)のあとに印刷の実行(0x1080)")
+        } else { check(false, "\(label) 印刷: 命令の順番が確認できない") }
+    } catch {
+        check(false, "\(label) 印刷: 失敗 \(error)")
+    }
+}
+
+do {   // 印刷が終わったか確認できない場合
+    let fake = FakePrinter()
+    fake.neverFinish = true
+    let (client, _) = makeClient(fake)
+    client.options.finishTimeout = 0.5
+    let r = try client.run(.print(jpeg: simpleBytes, design: false))
+    check(r.sentPrintCommand && !r.finishedPrinting && r.summary.contains("確認できませんでした"), "終わりを確認できないときは、正直に「確認できませんでした」と言う")
+}
+
+do {   // 前準備(予備)
+    let fake = FakePrinter()
+    let (client, _) = makeClient(fake, preamble: true)
+    _ = try client.run(.sendOnly(jpeg: simpleBytes, design: false))
+    let ops = fake.ops()
+    check(ops.contains(0x3010) && ops.contains(0x3002) && ops.contains(0x3003), "前準備をオンにすると 0x3010・0x3002・0x3003 も送る")
+    if let led = fake.first(LPOp.led) {
+        check(hexOf(led.payload) == "001e0aff000000" + ledColors, "前準備の 0x3003 の中身が記録と同じ")
+    } else { check(false, "0x3003 が届いていない") }
+    check((ops.firstIndex(of: 0x3003) ?? 999) < (ops.firstIndex(of: 0x0103) ?? 0), "前準備は接続設定(0x0103)より前")
+}
+
+do {   // 通知が1バイトずつ届いても動く
+    let fake = FakePrinter()
+    fake.notifySize = 1
+    let (client, _) = makeClient(fake)
+    let r = try client.run(.print(jpeg: simpleBytes, design: false))
+    check(r.finishedPrinting && fake.image == simpleBytes, "返事が1バイトずつ届いても、最後まで印刷できる")
+}
+
+do {   // プリンターが指定した1回の量が 900 でないとき
+    let fake = FakePrinter()
+    fake.chunkSize = 500
+    let (client, _) = makeClient(fake)
+    let r = try client.run(.sendOnly(jpeg: simpleBytes, design: false))
+    check(fake.chunkLengths == [500] && fake.image == simpleBytes && r.chunkSize == 500, "プリンターが 500 バイトずつと言ってきたら、それに従う")
+}
+
+expectError("フィルム 0 枚で印刷", "refused") {
+    let fake = FakePrinter()
+    fake.filmLeft = 0
+    let (client, _) = makeClient(fake)
+    _ = try client.run(.print(jpeg: simpleBytes, design: false))
+}
+do {
+    let fake = FakePrinter()
+    fake.filmLeft = 0
+    let (client, _) = makeClient(fake)
+    _ = try? client.run(.print(jpeg: simpleBytes, design: false))
+    check(fake.count(LPOp.printStart) == 0 && fake.count(LPOp.printNow) == 0, "フィルム 0 枚のときは、画像も印刷の命令も送らない")
+}
+expectError("JPEG でないデータ", "refused") {
+    let fake = FakePrinter()
+    let (client, _) = makeClient(fake)
+    _ = try client.run(.sendOnly(jpeg: [1, 2, 3, 4, 5, 6], design: false))
+}
+expectError("画像データの返事が来ない", "timeout") {
+    let fake = FakePrinter()
+    fake.dropAckAtIndex = 5
+    let (client, _) = makeClient(fake, chunkTimeout: 0.4)
+    _ = try client.run(.sendOnly(jpeg: simpleBytes, design: false))
+}
+do {
+    let fake = FakePrinter()
+    fake.dropAckAtIndex = 5
+    let (client, _) = makeClient(fake, chunkTimeout: 0.4)
+    _ = try? client.run(.print(jpeg: simpleBytes, design: false))
+    check(fake.count(LPOp.printNow) == 0, "途中で返事が来なくなったら、印刷の実行は送らない(フィルムを使わない)")
+}
+expectError("画像データにエラーの返事", "printer") {
+    let fake = FakePrinter()
+    fake.errorAtIndex = 3
+    let (client, _) = makeClient(fake)
+    _ = try client.run(.sendOnly(jpeg: simpleBytes, design: false))
+}
+expectError("開始が受け付けられない", "printer") {
+    let fake = FakePrinter()
+    fake.rejectStart = true
+    let (client, _) = makeClient(fake)
+    _ = try client.run(.sendOnly(jpeg: simpleBytes, design: false))
+}
+expectError("途中でつながりが切れる", "disconnected") {
+    let fake = FakePrinter()
+    fake.disconnectAtIndex = 2
+    let (client, _) = makeClient(fake)
+    _ = try client.run(.sendOnly(jpeg: simpleBytes, design: false))
+}
+expectError("印刷中に「止める」", "disconnected") {
+    let fake = FakePrinter()
+    fake.neverFinish = true
+    let (client, _) = makeClient(fake)
+    DispatchQueue.global().asyncAfter(deadline: .now() + 0.4) { client.abort("止めるボタン") }
+    _ = try client.run(.print(jpeg: simpleBytes, design: false))
+}
+
+print("")
+if failures.isEmpty {
+    print("すべて合格しました")
+    exit(0)
+} else {
+    print("不合格 \(failures.count) 件:")
+    for f in failures { print("  - \(f)") }
+    exit(1)
+}

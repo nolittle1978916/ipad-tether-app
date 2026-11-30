@@ -17,12 +17,12 @@ targets:
           - UIInterfaceOrientationPortraitUpsideDown
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
-        NSBluetoothAlwaysUsageDescription: Link+ を探すために Bluetooth を使います。
+        NSBluetoothAlwaysUsageDescription: Link+ を探して、写真を印刷するために Bluetooth を使います。
         NSLocalNetworkUsageDescription: カメラとの Wi-Fi 通信を確かめるために使います。
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.ipadtether.practice
         TARGETED_DEVICE_FAMILY: "2"
         SWIFT_VERSION: "5.0"
-        MARKETING_VERSION: "0.8"
-        CURRENT_PROJECT_VERSION: "8"
+        MARKETING_VERSION: "0.9"
+        CURRENT_PROJECT_VERSION: "9"

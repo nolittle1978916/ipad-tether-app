@@ -8,6 +8,8 @@ final class TetherLab: ObservableObject, @unchecked Sendable {
     @Published var image: UIImage?
     @Published var imageNote = ""
     @Published var receivedCount = 0
+    /// 最後に受け取った写真の JPEG(テスト9の印刷に使える)
+    @Published var lastPhotoData: Data?
     /// ライブビュー(テスト8)で届いた映像の、いちばん新しい1枚と、届いた数
     @Published var liveImage: UIImage?
     @Published var liveFrameCount = 0
@@ -55,6 +57,7 @@ final class TetherLab: ObservableObject, @unchecked Sendable {
             DispatchQueue.main.async {
                 guard let self = self else { return }
                 self.image = UIImage(data: data)
+                self.lastPhotoData = data
                 self.imageNote = note
                 self.receivedCount += 1
             }

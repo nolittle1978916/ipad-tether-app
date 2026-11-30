@@ -227,6 +227,10 @@ struct ContentView: View {
                     Text(item.element)
                         .font(.system(.footnote, design: .monospaced))
                 }
+
+                Divider()
+
+                PrintTestView(lab: lab)
             }
             .padding(24)
         }
