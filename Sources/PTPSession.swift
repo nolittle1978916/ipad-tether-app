@@ -89,6 +89,12 @@ final class PTPLink: @unchecked Sendable {
         }
     }
 
+    /// PTP/IP のパケットとしては読まず、届いたバイトをそのまま受け取る(ライブビューの映像の入口用)。
+    /// 時間切れのときは、この接続を閉じる。
+    func receiveRaw(timeout: TimeInterval?) async throws -> [UInt8] {
+        try await receiveChunk(timeout: timeout)
+    }
+
     private func receiveChunk(timeout: TimeInterval?) async throws -> [UInt8] {
         try await withCheckedThrowingContinuation { (cont: CheckedContinuation<[UInt8], Error>) in
             let once = OnceFlag()
@@ -137,6 +143,11 @@ final class PTPSession: @unchecked Sendable {
         var pollSeconds: Double = 2.0
         /// true: 富士式の挨拶・セッション番号1から・通知用の入口は使わない(libfuji の無線テザーの手順)。
         var fujiStyle: Bool = true
+        /// ライブビューの「通知の入口」と「映像の入口」の番号(富士の資料どおり。試験用に変えられる)
+        var eventPort: UInt16 = 55741
+        var videoPort: UInt16 = 55742
+        /// true: 会話のあと、ライブビューを試す(テスト8)。ここで使う命令は、OpenCapture を開く・閉じる・読むだけ。
+        var liveProbe: Bool = true
     }
 
     private enum LoopItem: Sendable {
@@ -148,6 +159,8 @@ final class PTPSession: @unchecked Sendable {
     let config: Config
     var onLog: @Sendable (String) -> Void = { _ in }
     var onImage: @Sendable (Data, String) -> Void = { _, _ in }
+    /// ライブビューの映像(JPEG 1枚)が届いたとき
+    var onLiveFrame: @Sendable (Data) -> Void = { _ in }
     var onFinished: @Sendable () -> Void = {}
 
     private let queue = DispatchQueue(label: "PTPSession")
@@ -214,6 +227,11 @@ final class PTPSession: @unchecked Sendable {
         finisher = nil
         lock.unlock()
         l.forEach { $0.cancel() }
+    }
+
+    private func currentTid() -> UInt32 {
+        lock.lock(); defer { lock.unlock() }
+        return tid
     }
 
     private func nextTid() -> UInt32 {
@@ -451,6 +469,11 @@ final class PTPSession: @unchecked Sendable {
                 log("写真の一覧を読めませんでした(\(error))。定期確認はやめて、通知だけで待ちます")
             }
 
+            // 5.5 ライブビューを試す(テスト8)
+            if connectedWithFuji, config.liveProbe {
+                try await liveViewProbe(cmd, host: host)
+            }
+
             // 6. 撮影を待つ
             log("▶ カメラで撮影してください。半押し→離す→全押し、の順に試してください。通知が来たら、時刻つきで記録します")
             let (items, cont) = AsyncStream<LoopItem>.makeStream()
@@ -555,6 +578,191 @@ final class PTPSession: @unchecked Sendable {
                 log("✖ 途中で止まりました: \(error)")
             }
         }
+    }
+
+    // MARK: - ライブビューの試し(テスト8)
+
+    private final class LiveStats: @unchecked Sendable {
+        private let lock = NSLock()
+        private var frames = 0
+        private var bytes = 0
+        private var badLogged = false
+        private var firstLogged = false
+        func add(_ n: Int) { lock.lock(); frames += 1; bytes += n; lock.unlock() }
+        var snapshot: (frames: Int, bytes: Int) { lock.lock(); defer { lock.unlock() }; return (frames, bytes) }
+        func shouldLogBad() -> Bool { lock.lock(); defer { lock.unlock() }; if badLogged { return false }; badLogged = true; return true }
+        func markFirst() -> Bool { lock.lock(); defer { lock.unlock() }; if firstLogged { return false }; firstLogged = true; return true }
+    }
+
+    /// JPEG の横×縦を読む(読めなければ nil)
+    static func jpegSize(_ d: [UInt8]) -> (width: Int, height: Int)? {
+        var i = 2
+        while i + 9 < d.count {
+            if d[i] != 0xFF { i += 1; continue }
+            let m = d[i + 1]
+            if m == 0xFF { i += 1; continue }
+            if m == 0xD8 || m == 0x01 || (m >= 0xD0 && m <= 0xD7) { i += 2; continue }
+            let len = (Int(d[i + 2]) << 8) | Int(d[i + 3])
+            if m >= 0xC0 && m <= 0xCF && m != 0xC4 && m != 0xC8 && m != 0xCC {
+                let h = (Int(d[i + 5]) << 8) | Int(d[i + 6])
+                let w = (Int(d[i + 7]) << 8) | Int(d[i + 8])
+                return (w, h)
+            }
+            i += 2 + len
+        }
+        return nil
+    }
+
+    /// 映像の入口から、「18バイトの頭+JPEG」の繰り返しを読む(富士の資料にある形)。
+    private func readLiveFrames(_ video: PTPLink, seconds: Double, stats: LiveStats) async {
+        var buf: [UInt8] = []
+        let end = Date().addingTimeInterval(seconds)
+        var lastShown = Date.distantPast
+        var chunkLogs = 0
+        while Date() < end, !isStopped, !Task.isCancelled {
+            let remain = max(end.timeIntervalSinceNow, 0.2)
+            let chunk: [UInt8]
+            do {
+                chunk = try await video.receiveRaw(timeout: min(remain, 3))
+            } catch {
+                log("映像の入口からの受信が終わりました: \(error)")
+                return
+            }
+            if chunkLogs < 3 {
+                chunkLogs += 1
+                log("映像の入口から \(chunk.count) バイト届きました。先頭: " + PTPNames.hexBytes(chunk, limit: 24))
+            }
+            buf.append(contentsOf: chunk)
+            while buf.count >= 18 {
+                let len = Int(buf[0]) | (Int(buf[1]) << 8) | (Int(buf[2]) << 16) | (Int(buf[3]) << 24)
+                if len < 18 || len > 16 * 1024 * 1024 {
+                    log("映像の形が想定と違います(先頭の長さ \(len))。先頭: " + PTPNames.hexBytes(buf, limit: 24))
+                    return
+                }
+                if buf.count < len { break }
+                let frame = Array(buf[18..<len])
+                buf.removeFirst(len)
+                stats.add(frame.count)
+                if frame.count >= 2 && frame[0] == 0xFF && frame[1] == 0xD8 {
+                    if stats.markFirst() {
+                        let sizeText = PTPSession.jpegSize(frame).map { "\($0.width)×\($0.height)" } ?? "大きさ不明"
+                        log("★★★ ライブビューの映像(1枚目)が届きました: \(frame.count / 1024) KB、\(sizeText)")
+                    }
+                    let now = Date()
+                    if now.timeIntervalSince(lastShown) > 0.15 {
+                        lastShown = now
+                        onLiveFrame(Data(frame))
+                    }
+                } else if stats.shouldLogBad() {
+                    log("映像の1枚目が JPEG の形ではありません。先頭: " + PTPNames.hexBytes(frame, limit: 24))
+                }
+            }
+        }
+    }
+
+    /// ライブビューが使えるかを、本物のカメラで調べる。
+    /// 使う命令: 設定項目の読み取り、InitiateOpenCapture(0x101C)、GetObject(仮の番号 0x80000001)、
+    /// その仮の番号の DeleteObject、TerminateOpenCapture(0x1018)。撮影済みの写真を消す命令は使わない。
+    private func liveViewProbe(_ cmd: PTPLink, host: String) async throws {
+        log("【テスト8:ライブビューの試し】カメラの「リモート撮影」の入口(InitiateOpenCapture)を開いて、映像が来るかを調べます。電源を入れ直せば、カメラは元にもどるはずです(推測)")
+        // 1. 手がかりの設定項目(読むだけ)
+        for prop: UInt16 in [0xDF00, 0xDF01, 0xDF24, 0xDF25] {
+            let r = try await transact(cmd, op: 0x1015, params: [UInt32(prop)], timeout: 6)
+            log("設定項目 \(PTPNames.hex16(prop)) の読み取り: \(codeText(r))、" + PTPNames.hexBytes(r.data))
+        }
+        // 2. 入口を開く。TerminateOpenCapture に渡す番号は、この命令の番号(libgphoto2 と同じ考え方)
+        let initTid = currentTid() + 1
+        let ir = try await transact(cmd, op: 0x101C, params: [0, 0], timeout: 10)
+        log("InitiateOpenCapture(番号 \(initTid))の返事: \(codeText(ir))" + (ir.params.isEmpty ? "" : "、値 " + ir.params.map { String(format: "0x%X", $0) }.joined(separator: ",")))
+        guard ir.code == 0x2001 else {
+            log("→ いまの接続の状態では、ライブビューの入口を開けませんでした(カメラが断りました)。ライブビューの試しは、ここまでです")
+            return
+        }
+        try await Task.sleep(nanoseconds: 100_000_000)
+
+        var failure: Error?
+        var links: [PTPLink] = []
+        do {
+            // 3. 道A: 仮の番号 0x80000001 の「写真」として、ライブビューの1枚を取る(libgphoto2 の USB での方法)
+            var got = 0
+            var attempts = 0
+            let t0 = Date()
+            while attempts < 12, Date().timeIntervalSince(t0) < 5, !isStopped {
+                attempts += 1
+                let gr = try await transact(cmd, op: 0x1009, params: [0x8000_0001], timeout: 8)
+                if gr.code == 0x2001, gr.data.count >= 2, gr.data[0] == 0xFF, gr.data[1] == 0xD8 {
+                    got += 1
+                    if got == 1 {
+                        log("★★★ 仮の番号 0x80000001 から、映像が届きました: \(gr.data.count / 1024) KB")
+                    }
+                    onLiveFrame(Data(gr.data))
+                    // 仮の番号だけを消す(撮影済みの写真の番号は消さない)
+                    let d = try await transact(cmd, op: 0x100B, params: [0x8000_0001], timeout: 5)
+                    if got == 1 { log("DeleteObject(0x80000001)の返事: \(codeText(d))") }
+                    if got >= 20 { break }
+                } else {
+                    if attempts <= 3 {
+                        log("GetObject(0x80000001)の返事: \(codeText(gr))、データ \(gr.data.count) バイト " + PTPNames.hexBytes(gr.data, limit: 16))
+                    }
+                    try await Task.sleep(nanoseconds: 100_000_000)
+                }
+            }
+            log("道A(0x80000001)の結果: 映像 \(got) 枚(\(attempts) 回試しました)")
+
+            // 4. 道B: 富士の資料にある、通知の入口・映像の入口につなぐ
+            var evLink: PTPLink?
+            var videoLink: PTPLink?
+            do {
+                let l = PTPLink(label: "通知の入口", host: host, port: config.eventPort, queue: queue)
+                register(l); links.append(l)
+                try await l.start(timeout: 4)
+                log("★ 通知の入口(\(config.eventPort))につながりました")
+                evLink = l
+            } catch {
+                log("通知の入口(\(config.eventPort))には、つながりません: \(error)")
+            }
+            do {
+                let l = PTPLink(label: "映像の入口", host: host, port: config.videoPort, queue: queue)
+                register(l); links.append(l)
+                try await l.start(timeout: 4)
+                log("★ 映像の入口(\(config.videoPort))につながりました")
+                videoLink = l
+            } catch {
+                log("映像の入口(\(config.videoPort))には、つながりません: \(error)")
+            }
+            let stats = LiveStats()
+            var evTask: Task<Void, Never>?
+            if let ev = evLink {
+                evTask = Task { [self] in
+                    var n = 0
+                    while n < 5, !Task.isCancelled, !isStopped {
+                        do {
+                            let c = try await ev.receiveRaw(timeout: 6)
+                            n += 1
+                            log("通知の入口から \(c.count) バイト: " + PTPNames.hexBytes(c, limit: 40))
+                        } catch {
+                            return
+                        }
+                    }
+                }
+            }
+            if let v = videoLink {
+                await readLiveFrames(v, seconds: 6, stats: stats)
+                let snap = stats.snapshot
+                log("道B(映像の入口)の結果: 映像 \(snap.frames) 枚、合計 \(snap.bytes / 1024) KB")
+            }
+            evTask?.cancel()
+        } catch {
+            failure = error
+            log("ライブビューの試しの途中で止まりました: \(error)")
+        }
+        links.forEach { $0.cancel() }
+        if let f = failure { throw f }
+
+        // 5. 入口を閉じる
+        let tr = try await transact(cmd, op: 0x1018, params: [initTid], timeout: 8)
+        log("TerminateOpenCapture(番号 \(initTid))の返事: \(codeText(tr))")
+        log("【ライブビューの試しは終わりました】このあと、カメラで撮影して、写真が届くかも見ます")
     }
 
     /// Init_Fail の理由番号を、読みやすくする(富士独自の番号は、公開資料にもとづく)

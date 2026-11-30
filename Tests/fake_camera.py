@@ -7,6 +7,10 @@
 - OpenSession は、番号(トランザクション)が 1 のときだけ成功にする。
 - 挨拶のあとの命令と返事は、PTP/IP の形ではなく、USB と同じ形のコンテナ(長さ4+種類2+コード2+番号4)で行う。
 - --no-getobject を付けると、GetObject(0x1009)には「未対応」と返し、GetPartialObject(0x101B)で1MBずつ渡す。
+- --live を付けると、InitiateOpenCapture(0x101C)を受け入れ、通知の入口・映像の入口(--event-port / --video-port)を開く。
+  映像の入口は「18バイトの頭(先頭4バイトが全体の長さ)+JPEG」を繰り返し送る。TerminateOpenCapture(0x1018)は、
+  InitiateOpenCapture の命令番号と同じ番号が渡されたときだけ成功にする。--live なしでは、InitiateOpenCapture は「未対応(0x2005)」と返す。
+- 設定項目 0xDF00/0xDF01/0xDF24/0xDF25 は、「未対応(0x200A)」と返す。
 
 このにせカメラは、私(作った側)の理解どおりに答えるだけなので、確かめられるのは
 「アプリの読み書きの部品にまちがいがないか」まで。本物の X-H2 が同じように答える保証ではない。
@@ -67,6 +71,11 @@ class State:
         self.no_getobject = False
         self.connections = 0
         self.changes_sent = False
+        self.live = False
+        self.event_port = 0
+        self.video_port = 0
+        self.open_tid = None
+        self.live_servers_started = False
 
 
 def recv_exact(sock, n):
@@ -122,6 +131,70 @@ def schedule_shot(state):
     threading.Thread(target=shoot, daemon=True).start()
 
 
+def make_frame_jpeg(i):
+    # 簡単な JPEG もどき(開始 FFD8 と終わり FFD9 だけ本物)。大きさは毎回少し変える
+    return b'\xff\xd8' + bytes(((j * 5 + i) & 0xff) for j in range(3000 + 17 * i)) + b'\xff\xd9'
+
+
+def serve_video(port):
+    srv = socket.socket()
+    srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    srv.bind(('127.0.0.1', port))
+    srv.listen(5)
+
+    def one(c):
+        try:
+            for i in range(60):
+                body = make_frame_jpeg(i)
+                head = u32(18 + len(body)) + b'\x00' * 12 + b'\xfe\x7f'
+                frame = head + body
+                # わざと2つに分けて送り、受け取る側がつなぎ合わせられるかを確かめる
+                cut = 7 + (i % 5) * 1000
+                c.sendall(frame[:cut])
+                time.sleep(0.02)
+                c.sendall(frame[cut:])
+                time.sleep(0.08)
+        except OSError:
+            pass
+        finally:
+            c.close()
+
+    while True:
+        c, _ = srv.accept()
+        threading.Thread(target=one, args=(c,), daemon=True).start()
+
+
+def serve_events(port):
+    srv = socket.socket()
+    srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    srv.bind(('127.0.0.1', port))
+    srv.listen(5)
+
+    def one(c):
+        try:
+            time.sleep(0.3)
+            c.sendall(usb_container(4, 0xC001, 0, u32(1)))
+            time.sleep(10)
+        except OSError:
+            pass
+        finally:
+            c.close()
+
+    while True:
+        c, _ = srv.accept()
+        threading.Thread(target=one, args=(c,), daemon=True).start()
+
+
+def start_live_servers(state):
+    with state.lock:
+        if state.live_servers_started:
+            return
+        state.live_servers_started = True
+    threading.Thread(target=serve_video, args=(state.video_port,), daemon=True).start()
+    threading.Thread(target=serve_events, args=(state.event_port,), daemon=True).start()
+    time.sleep(0.2)
+
+
 def handle(sock, state):
     try:
         typ, payload = read_packet(sock)
@@ -161,6 +234,21 @@ def handle(sock, state):
                         schedule_shot(state)
                 elif op == 0x1001:
                     send_usb_data(sock, op, tid, device_info())
+                elif op == 0x1015 and params and params[0] in (0xDF00, 0xDF01, 0xDF24, 0xDF25):
+                    code = 0x200A
+                elif op == 0x101C and state.live:
+                    with state.lock:
+                        state.open_tid = tid
+                    start_live_servers(state)
+                elif op == 0x1018 and state.live:
+                    with state.lock:
+                        expected = state.open_tid
+                    if not params or params[0] != expected:
+                        code = 0x201D
+                elif op == 0x1009 and params and params[0] == 0x80000001:
+                    code = 0x2009
+                elif op == 0x100B and params and params[0] == 0x80000001:
+                    code = 0x2009
                 elif op == 0x1015:
                     if params and params[0] == 0xD212:
                         with state.lock:
@@ -209,9 +297,15 @@ def main():
     ap.add_argument('--port', type=int, default=25740)
     ap.add_argument('--shot-delay', type=float, default=4.0)
     ap.add_argument('--no-getobject', action='store_true')
+    ap.add_argument('--live', action='store_true')
+    ap.add_argument('--event-port', type=int, default=25743)
+    ap.add_argument('--video-port', type=int, default=25744)
     args = ap.parse_args()
     state = State(args.shot_delay)
     state.no_getobject = args.no_getobject
+    state.live = args.live
+    state.event_port = args.event_port
+    state.video_port = args.video_port
     srv = socket.socket()
     srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     srv.bind(('127.0.0.1', args.port))

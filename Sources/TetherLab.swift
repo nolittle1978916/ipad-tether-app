@@ -1,13 +1,16 @@
 import SwiftUI
 import UIKit
 
-/// テスト7: 出会いの手順(テスト6)のあと、カメラと「会話」して、写真を受け取れるかを調べる。
+/// テスト7・8: 出会いの手順(テスト6)のあと、カメラと「会話」して、写真を受け取れるか・ライブビューが使えるかを調べる。
 final class TetherLab: ObservableObject, @unchecked Sendable {
     @Published var lines: [String] = []
     @Published var isRunning = false
     @Published var image: UIImage?
     @Published var imageNote = ""
     @Published var receivedCount = 0
+    /// ライブビュー(テスト8)で届いた映像の、いちばん新しい1枚と、届いた数
+    @Published var liveImage: UIImage?
+    @Published var liveFrameCount = 0
 
     private let handshake = TetherHandshake()
     private var session: PTPSession?
@@ -24,14 +27,21 @@ final class TetherLab: ObservableObject, @unchecked Sendable {
         image = nil
         imageNote = ""
         receivedCount = 0
+        liveImage = nil
+        liveFrameCount = 0
         isRunning = true
+        // 撮影のあいだ、iPad が自動で画面を暗くして通信が切れることを防ぐ(130秒で切れた原因の候補)
+        Task { @MainActor in UIApplication.shared.isIdleTimerDisabled = true }
         session = nil
         handshake.logSink = { [weak self] line in self?.add("(出会い) " + line) }
         handshake.onCameraAnnounced = { [weak self] host, port in self?.startSession(host: host, port: port) }
         handshake.onFinished = { [weak self] in
             DispatchQueue.main.async {
                 guard let self = self else { return }
-                if self.session == nil { self.isRunning = false }
+                if self.session == nil {
+                    self.isRunning = false
+                    Task { @MainActor in UIApplication.shared.isIdleTimerDisabled = false }
+                }
             }
         }
         handshake.start(cameraHost: cameraHost)
@@ -49,8 +59,18 @@ final class TetherLab: ObservableObject, @unchecked Sendable {
                 self.receivedCount += 1
             }
         }
+        s.onLiveFrame = { [weak self] data in
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                if let img = UIImage(data: data) { self.liveImage = img }
+                self.liveFrameCount += 1
+            }
+        }
         s.onFinished = { [weak self] in
-            DispatchQueue.main.async { self?.isRunning = false }
+            DispatchQueue.main.async {
+                self?.isRunning = false
+            }
+            Task { @MainActor in UIApplication.shared.isIdleTimerDisabled = false }
         }
         DispatchQueue.main.async { [weak self] in self?.session = s }
         s.start()
@@ -60,6 +80,7 @@ final class TetherLab: ObservableObject, @unchecked Sendable {
         handshake.stop()
         session?.stop()
         isRunning = false
+        Task { @MainActor in UIApplication.shared.isIdleTimerDisabled = false }
     }
 
     func copyLog() {
