@@ -358,7 +358,7 @@ func quadrantJPEG(w: Int, h: Int, orientation: Int?) -> Data {
     return d as Data
 }
 
-func cornerColors(_ jpeg: Data) -> [String]? {
+func cornerColors(_ jpeg: Data, inset: Double = 1.0 / 12) -> [String]? {
     guard let src = CGImageSourceCreateWithData(jpeg as CFData, nil),
           let img = CGImageSourceCreateImageAtIndex(src, 0, nil) else { return nil }
     let w = img.width
@@ -374,7 +374,7 @@ func cornerColors(_ jpeg: Data) -> [String]? {
     func classify(_ x: Int, _ y: Int) -> String {
         let i = (y * w + x) * 4
         let r = Int(buf[i]), g = Int(buf[i + 1]), b = Int(buf[i + 2])
-        let refs: [(String, Int, Int, Int)] = [("赤", 255, 0, 0), ("緑", 0, 204, 0), ("青", 0, 0, 255), ("黄", 255, 255, 0)]
+        let refs: [(String, Int, Int, Int)] = [("赤", 240, 30, 30), ("緑", 20, 190, 40), ("青", 30, 50, 240), ("黄", 250, 230, 10)]
         var best = ("?", Int.max)
         for (n, rr, gg, bb) in refs {
             let dist = (r - rr) * (r - rr) + (g - gg) * (g - gg) + (b - bb) * (b - bb)
@@ -382,8 +382,8 @@ func cornerColors(_ jpeg: Data) -> [String]? {
         }
         return best.0
     }
-    let mx = w / 12
-    let my = h / 12
+    let mx = Int(Double(w) * inset)
+    let my = Int(Double(h) * inset)
     // 順番: 左上, 右上, 左下, 右下(画面で見たとおり)
     return [classify(mx, my), classify(w - 1 - mx, my), classify(mx, h - 1 - my), classify(w - 1 - mx, h - 1 - my)]
 }
@@ -416,16 +416,16 @@ do {
     if let p = try? PrintImage.prepare(source: landscape, mode: .simple) { save("quadrants_prepared.jpg", p.jpeg) }
     // 実際に印刷に使う内蔵のテスト画像でも、4隅の色で向きを確かめる
     if let p = try? PrintImage.prepare(source: chart, mode: .simple) {
-        let c = cornerColors(p.jpeg)
+        let c = cornerColors(p.jpeg, inset: 0.04)
         check(c == rotated, "横長のテスト画像(シンプル)の4隅: 左上=青・右上=赤・左下=黄・右下=緑(実際 \(c ?? []))")
     }
     if let p = try? PrintImage.prepare(source: chart, mode: .design) {
-        let c = cornerColors(p.jpeg)
+        let c = cornerColors(p.jpeg, inset: 0.04)
         check(c == rotated, "横長のテスト画像(Design Print)の4隅も同じ(実際 \(c ?? []))")
     }
     for mode in [PrintMode.simple, PrintMode.design] {
         if let p = try? PrintImage.prepare(source: chartPortrait, mode: mode) {
-            let c = cornerColors(p.jpeg)
+            let c = cornerColors(p.jpeg, inset: 0.04)
             check(c == upright, "縦長のテスト画像(\(mode.label))は回さない: 左上=赤・右上=緑・左下=青・右下=黄(実際 \(c ?? []))")
             check(p.jpeg.count <= mode.sizeCap, "縦長のテスト画像(\(mode.label)): \(p.jpeg.count) バイト ≤ \(mode.sizeCap)")
             if mode == .simple { save("portrait_chart_simple.jpg", p.jpeg) } else { save("portrait_chart_design.jpg", p.jpeg) }
