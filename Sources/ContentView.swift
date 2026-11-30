@@ -87,6 +87,7 @@ struct ContentView: View {
     @StateObject private var handshake = TetherHandshake()
     @StateObject private var lab = TetherLab()
     @StateObject private var lab10 = Test10Lab()
+    @StateObject private var lab11 = Test10Lab(investigatePowerOff: true)
     @State private var count = 0
     @State private var host = ""
     @State private var scanHost = "192.168.1.38"
@@ -98,10 +99,14 @@ struct ContentView: View {
             VStack(alignment: .leading, spacing: 20) {
                 Text("練習用アプリ").font(.largeTitle).bold()
 
+                Test11View(lab: lab11)
+
+                Divider()
+                Text("ここから下は、これまでのテスト10・1〜9です(テスト11と同時には使わないでください)").font(.footnote)
+
                 Test10View(lab: lab10)
 
                 Divider()
-                Text("ここから下は、これまでのテスト1〜9です(テスト10と同時には使わないでください)").font(.footnote)
 
                 Text("テスト1:画面が出て、ボタンが押せれば成功").font(.title2).bold()
                 Button("押してみる") { count += 1 }

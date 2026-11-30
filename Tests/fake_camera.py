@@ -85,6 +85,12 @@ class State:
         self.dropped = False
         self.shot_while_down = False
         self.renumber_on_drop = False
+        # テスト11: 電源スイッチを切った様子の再現(何秒後か。0 なら使わない)。
+        # 本物のカメラが何を送るかは分からないので、仮に「定期確認に 0x2019(使用中)を返す」「0xD212 に 0xD20E=1 を1回出す」とする
+        self.poweroff_after = 0.0
+        self.poweroff_at = None
+        self.poweroff_change_sent = False
+        self.close_session_received = False
 
 
 def recv_exact(sock, n):
@@ -265,12 +271,35 @@ def handle(sock, state):
                 tid = struct.unpack('<I', payload[:4])[0]
                 params = [struct.unpack('<I', payload[4 + 4 * i:8 + 4 * i])[0] for i in range((len(payload) - 4) // 4)]
                 code = 0x2001
+                with state.lock:
+                    powered_off = state.poweroff_at is not None and time.time() >= state.poweroff_at
                 if op == 0x1002:
                     if tid != 1:
                         code = 0x2005
                     else:
                         schedule_shot(state)
                         schedule_drop(state, sock)
+                        if state.poweroff_after > 0:
+                            with state.lock:
+                                state.poweroff_at = time.time() + state.poweroff_after
+                elif op == 0x1003:
+                    with state.lock:
+                        state.close_session_received = True
+                    print('fake camera: CloseSession received', flush=True)
+                    sock.sendall(usb_container(3, 0x2001, tid))
+                    time.sleep(0.2)
+                    sock.close()
+                    return
+                elif op == 0x1007 and powered_off:
+                    code = 0x2019
+                elif op == 0x1015 and params and params[0] == 0xD212 and powered_off:
+                    with state.lock:
+                        first = not state.poweroff_change_sent
+                        state.poweroff_change_sent = True
+                    if first:
+                        send_usb_data(sock, op, tid, u16(1) + u16(0xD20E) + u32(1))
+                    else:
+                        send_usb_data(sock, op, tid, u16(0))
                 elif op == 0x1001:
                     send_usb_data(sock, op, tid, device_info())
                 elif op == 0x1015 and params and params[0] in (0xDF00, 0xDF01, 0xDF24, 0xDF25):
@@ -344,6 +373,7 @@ def main():
     ap.add_argument('--drop-after', type=float, default=0.0)
     ap.add_argument('--shot-while-down', action='store_true')
     ap.add_argument('--renumber-on-drop', action='store_true')
+    ap.add_argument('--poweroff-after', type=float, default=0.0)
     args = ap.parse_args()
     state = State(args.shot_delay)
     state.no_getobject = args.no_getobject
@@ -353,6 +383,7 @@ def main():
     state.drop_after = args.drop_after
     state.shot_while_down = args.shot_while_down
     state.renumber_on_drop = args.renumber_on_drop
+    state.poweroff_after = args.poweroff_after
     srv = socket.socket()
     srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     srv.bind(('127.0.0.1', args.port))

@@ -21,6 +21,12 @@ final class CameraKeeper: @unchecked Sendable {
         var pollSeconds = 2.0
         var pollTimeout: TimeInterval = 5
         var maxBackoff = 15.0
+        /// テスト11: 富士の「変わったこと」(0xD212)も読む
+        var readFujiChanges = false
+        /// テスト11: 定期確認の返事と時間をくわしく記録する
+        var tracePolls = false
+        /// true: 切れても、つなぎ直さない(テスト11で、電源を切ったあとに探し続けないため)
+        var noReconnect = false
     }
 
     /// 探し始める。見つかったら found(住所, ポート)、あきらめたら gaveUp() を呼んでもらう。
@@ -74,7 +80,8 @@ final class CameraKeeper: @unchecked Sendable {
         }
     }
 
-    func stop() {
+    /// graceful が true なら、カメラに「会話を終えます」(CloseSession)を送ってから切る
+    func stop(graceful: Bool = false) {
         queue.async { [self] in
             guard running else { return }
             running = false
@@ -83,7 +90,7 @@ final class CameraKeeper: @unchecked Sendable {
             stopDiscovery()
             let s = session
             session = nil
-            s?.stop()
+            if graceful { s?.closeGracefully() } else { s?.stop() }
             setPhase(.stopped)
             log("止めました。" + summaryText())
         }
@@ -138,7 +145,9 @@ final class CameraKeeper: @unchecked Sendable {
         var cfg = PTPSession.Config(host: host, port: port, guid: options.guid, friendlyName: options.friendlyName,
                                     pollSeconds: options.pollSeconds)
         cfg.liveProbe = false
-        cfg.readFujiChanges = false
+        cfg.readFujiChanges = options.readFujiChanges
+        cfg.tracePolls = options.tracePolls
+        cfg.maxFujiChangeLogs = 400
         cfg.previousHandles = lastHandles
         cfg.pollTimeout = options.pollTimeout
         let s = PTPSession(config: cfg)
@@ -192,6 +201,14 @@ final class CameraKeeper: @unchecked Sendable {
             log("会話を始められませんでした")
         }
         connectedAt = nil
+        if options.noReconnect {
+            log("この試しでは、つなぎ直しません")
+            running = false
+            stopDiscovery()
+            setPhase(.stopped)
+            log("止めました。" + summaryText())
+            return
+        }
         scheduleRetry()
     }
 

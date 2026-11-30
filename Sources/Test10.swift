@@ -19,6 +19,14 @@ final class Test10Lab: ObservableObject, @unchecked Sendable {
     private var handshake: TetherHandshake?
     private var hostHint = ""
     private var startedAt = Date()
+    /// テスト11用: 電源を切るときの合図を調べる(0xD212 と定期確認をくわしく記録し、切れてもつなぎ直さない)
+    let investigatePowerOff: Bool
+    private let screenKey: String
+
+    init(investigatePowerOff: Bool = false) {
+        self.investigatePowerOff = investigatePowerOff
+        self.screenKey = investigatePowerOff ? "test11" : "test10"
+    }
 
     // このアプリ専用の、決まった識別番号(16バイト)。テスト7と同じ
     private static let guid: [UInt8] = [0x69, 0x50, 0x61, 0x64, 0x4D, 0x69, 0x6E, 0x69, 0x54, 0x65, 0x74, 0x68, 0x65, 0x72, 0x00, 0x01]
@@ -48,9 +56,19 @@ final class Test10Lab: ObservableObject, @unchecked Sendable {
         connectedSince = nil
         isRunning = true
         startedAt = Date()
-        Task { @MainActor in ScreenAwake.hold("test10") }
-        note("テスト10を始めます。この版では、カメラが名乗ったあとも待ち受けを閉じません")
-        let k = CameraKeeper(options: CameraKeeper.Options(guid: Test10Lab.guid))
+        let key = screenKey
+        Task { @MainActor in ScreenAwake.hold(key) }
+        var opts = CameraKeeper.Options(guid: Test10Lab.guid)
+        if investigatePowerOff {
+            note("テスト11を始めます。カメラの「変わったこと」(0xD212)と、定期確認の返事を、1秒ごとにくわしく記録します。切れても、つなぎ直しません")
+            opts.pollSeconds = 1
+            opts.readFujiChanges = true
+            opts.tracePolls = true
+            opts.noReconnect = true
+        } else {
+            note("テスト10を始めます。この版では、カメラが名乗ったあとも待ち受けを閉じません")
+        }
+        let k = CameraKeeper(options: opts)
         k.discover = { [weak self] found, gaveUp in
             DispatchQueue.main.async {
                 guard let self = self, self.isRunning else { return }
@@ -81,6 +99,12 @@ final class Test10Lab: ObservableObject, @unchecked Sendable {
                 switch phase {
                 case .stopped:
                     self.phaseText = "止まっています"; self.phaseColor = .gray; self.connectedSince = nil
+                    if self.isRunning && self.investigatePowerOff {
+                        // つなぎ直さない試しで、カメラ側から切れたとき
+                        self.isRunning = false
+                        let key = self.screenKey
+                        Task { @MainActor in ScreenAwake.release(key) }
+                    }
                 case .searching:
                     self.phaseText = "カメラを探しています"; self.phaseColor = .yellow; self.connectedSince = nil
                 case .connecting:
@@ -107,12 +131,15 @@ final class Test10Lab: ObservableObject, @unchecked Sendable {
         k.start()
     }
 
-    func stop() {
+    /// graceful が true なら、カメラに「会話を終えます」(CloseSession)を送ってから切る
+    func stop(graceful: Bool = false) {
         guard isRunning else { return }
         isRunning = false
-        keeper?.stop()
+        note(graceful ? "「カメラとの会話を終える」が押されました" : "「止める」が押されました(何も言わずに切ります)")
+        keeper?.stop(graceful: graceful)
         keeper = nil
-        Task { @MainActor in ScreenAwake.release("test10") }
+        let key = screenKey
+        Task { @MainActor in ScreenAwake.release(key) }
     }
 
     /// アプリが前に戻ってきたとき
@@ -211,6 +238,66 @@ struct Test10View: View {
                 lab.note("アプリが裏に回りました(この間は写真を受け取れません)")
             @unknown default:
                 break
+            }
+        }
+    }
+}
+
+/// テスト11: カメラの電源スイッチを切ったときに、カメラが何を送ってくるかを調べる。フィルムは使わない。
+struct Test11View: View {
+    @ObservedObject var lab: Test10Lab
+    @Environment(\.scenePhase) private var scenePhase
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("テスト11:カメラの電源を切るときの合図を調べる(フィルムは使いません)").font(.title2).bold()
+            Text("このアプリの版: \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?")").font(.footnote)
+            Text("カメラとつないだまま、カメラの電源スイッチを切ります。そのときカメラが何を送ってくるかを、1秒ごとに記録します。使う命令は「読むだけ」と「会話を終えます」だけです。Link+ は使いません。")
+            HStack {
+                Button("始める") { lab.start() }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(lab.isRunning)
+                Button("記録をコピー") { lab.copyLog() }
+                    .buttonStyle(.bordered)
+            }
+            HStack(spacing: 8) {
+                Circle().fill(lab.phaseColor).frame(width: 16, height: 16)
+                Text(lab.phaseText).bold()
+            }
+            if let since = lab.connectedSince {
+                TimelineView(.periodic(from: since, by: 1)) { ctx in
+                    Text("つながっている時間: \(Int(ctx.date.timeIntervalSince(since))) 秒")
+                }
+            }
+            Text("① カメラの電源スイッチを OFF にしたら、すぐ押す")
+            Button("いま電源スイッチを切りました") { lab.note("★ NOLIさん: いまカメラの電源スイッチを切りました") }
+                .buttonStyle(.bordered)
+                .disabled(!lab.isRunning)
+            Text("② 20秒待っても、カメラの画面のぐるぐるが消えなければ押す")
+            Button("カメラとの会話を終える") { lab.stop(graceful: true) }
+                .buttonStyle(.borderedProminent)
+                .disabled(!lab.isRunning)
+            Text("③ カメラの電源が落ちた(画面とランプが消えた)ら、すぐ押す")
+            Button("カメラの電源が落ちました") { lab.note("★ NOLIさん: カメラの電源が落ちました") }
+                .buttonStyle(.bordered)
+            Text("(2回目の試しで使う)何も言わずに切る")
+            Button("止める(何も言わずに切る)") { lab.stop(graceful: false) }
+                .buttonStyle(.bordered)
+                .disabled(!lab.isRunning)
+
+            Divider()
+            Text("記録(新しいものが下。画面には最後の300行だけ出します。「記録をコピー」では全部コピーします)").font(.footnote)
+            ForEach(Array(lab.lines.suffix(300).enumerated()), id: \.offset) { item in
+                Text(item.element).font(.system(.footnote, design: .monospaced))
+            }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            guard lab.isRunning else { return }
+            switch phase {
+            case .active: lab.note("アプリが前に戻りました")
+            case .inactive: lab.note("アプリが一時的に止まりました(通知センターなど)")
+            case .background: lab.note("アプリが裏に回りました")
+            @unknown default: break
             }
         }
     }

@@ -157,12 +157,18 @@ final class PTPSession: @unchecked Sendable {
         var maxCatchUp: Int = 20
         /// 写真の一覧を読む命令の返事を待つ秒数(これを過ぎたら、切れたとみなす)
         var pollTimeout: TimeInterval = 5
+        /// true: 定期確認の返事のコードと、かかった時間をくわしく記録する(テスト11: 電源を切るときの合図を調べる)
+        var tracePolls: Bool = false
+        /// 0xD212(変わったこと)を記録する上限の行数
+        var maxFujiChangeLogs: Int = 120
     }
 
     private enum LoopItem: Sendable {
         case event(UInt16, [UInt32])
         case tick
         case eventClosed
+        /// 外から「会話を終える」と頼まれた(CloseSession を送ってから切る)
+        case closeRequest
     }
 
     let config: Config
@@ -192,6 +198,8 @@ final class PTPSession: @unchecked Sendable {
     private var usbStyle = false
     /// 受け取りの途中で失敗した写真の番号(つなぎ直したあとに、もう一度受け取るため、一覧の知らせから外す)
     private var failedHandles = Set<UInt32>()
+    /// 撮影待ちの間だけ使える、待ち行列の入口(会話を終える頼みを入れるため)
+    private var loopCont: AsyncStream<LoopItem>.Continuation?
 
     init(config: Config) { self.config = config }
 
@@ -217,6 +225,18 @@ final class PTPSession: @unchecked Sendable {
         task?.cancel()
         l.forEach { $0.cancel() }
         f?()
+    }
+
+    /// カメラに「会話を終えます」(CloseSession)を送ってから切る。撮影待ちに入る前なら、すぐに切る。
+    func closeGracefully() {
+        lock.lock()
+        let c = loopCont
+        lock.unlock()
+        if let c = c {
+            c.yield(.closeRequest)
+        } else {
+            stop()
+        }
     }
 
     private var isStopped: Bool {
@@ -517,6 +537,8 @@ final class PTPSession: @unchecked Sendable {
             log("▶ カメラで撮影してください。半押し→離す→全押し、の順に試してください。通知が来たら、時刻つきで記録します")
             let (items, cont) = AsyncStream<LoopItem>.makeStream()
             setFinisher { cont.finish() }
+            lock.lock(); loopCont = cont; lock.unlock()
+            defer { lock.lock(); loopCont = nil; lock.unlock() }
 
             if let ev = evLink {
                 reader = Task { [self] in
@@ -551,6 +573,8 @@ final class PTPSession: @unchecked Sendable {
             var fujiEventsOn = connectedWithFuji && config.readFujiChanges
             var fujiEventFails = 0
             var fujiEventLogs = 0
+            var pollNotOK = 0
+            var closing = false
             for await item in items {
                 if isStopped || Task.isCancelled { break }
                 switch item {
@@ -574,7 +598,7 @@ final class PTPSession: @unchecked Sendable {
                         if let r = try? await transact(cmd, op: 0x1015, params: [0xD212], timeout: 5) {
                             if r.code == 0x2001 {
                                 let text = PTPSession.fujiEventsText(r.data)
-                                if !text.isEmpty, fujiEventLogs < 120 {
+                                if !text.isEmpty, fujiEventLogs < config.maxFujiChangeLogs {
                                     fujiEventLogs += 1
                                     log("【カメラの変化(0xD212)】" + text)
                                 }
@@ -590,7 +614,16 @@ final class PTPSession: @unchecked Sendable {
                     }
                     guard pollOK else { continue }
                     do {
+                        let t0 = Date()
                         let h = try await transact(cmd, op: 0x1007, params: [0xFFFF_FFFF, 0, 0], timeout: config.pollTimeout)
+                        let dt = Date().timeIntervalSince(t0)
+                        if config.tracePolls, h.code != 0x2001 || dt >= 1.0 {
+                            log(String(format: "【定期確認】返事 %@、かかった時間 %.1f 秒", codeText(h), dt))
+                        }
+                        if h.code != 0x2001 {
+                            pollNotOK += 1
+                            if pollNotOK <= 5 && !config.tracePolls { log("定期確認の返事: \(codeText(h))") }
+                        }
                         if h.code == 0x2001 {
                             var r = ByteReader(h.data)
                             let all = try r.u32Array()
@@ -609,7 +642,21 @@ final class PTPSession: @unchecked Sendable {
                     }
                 case .eventClosed:
                     if !isStopped { log("通知用の接続が閉じました。定期確認だけで続けます") }
+                case .closeRequest:
+                    log("カメラに「会話を終えます」(CloseSession)を送ります")
+                    do {
+                        let r = try await transact(cmd, op: 0x1003, timeout: 3)
+                        log("CloseSession の返事: \(codeText(r))")
+                    } catch {
+                        log("CloseSession の返事がありませんでした(\(error))")
+                    }
+                    log("接続を閉じます")
+                    closing = true
                 }
+                if closing { break }
+            }
+            if closing {
+                lock.lock(); stopped = true; lock.unlock()
             }
             log(isStopped ? "止めました(受け取った写真: \(shots) 枚)" : "終わりました")
         } catch {

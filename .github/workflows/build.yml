@@ -36,6 +36,16 @@ jobs:
           sleep 1
           ./reconnecttest 25746
 
+      - name: Self-test of the power-off investigation (test 11, fake camera)
+        run: |
+          swiftc -swift-version 5 Sources/PTPIP.swift Sources/PTPSession.swift Sources/CameraKeeper.swift Tests/PowerOffTest/main.swift -o powerofftest
+          python3 Tests/fake_camera.py --port 25747 --shot-delay 30 --poweroff-after 3 &
+          sleep 1
+          ./powerofftest 25747 graceful
+          python3 Tests/fake_camera.py --port 25748 --shot-delay 30 --drop-after 4 &
+          sleep 1
+          ./powerofftest 25748 drop
+
       - name: Self-test of the Link+ print path (fake printer, no film)
         run: |
           swiftc -swift-version 5 Sources/LinkPlusProtocol.swift Sources/LinkPlusClient.swift Sources/LinkPlusBLE.swift Sources/PrintImage.swift Tests/LinkPlusSelfTest/main.swift -o lp_selftest
