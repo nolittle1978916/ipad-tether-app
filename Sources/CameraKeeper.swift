@@ -1,0 +1,214 @@
+import Foundation
+
+/// テスト10(本番のカメラ係の試作): カメラを探してつなぎ、切れたら自動でつなぎ直し続ける。
+///  - 探す方法は外から渡す(アプリでは TetherHandshake、自動テストでは「すぐ見つかった」ことにする)。
+///  - 切れたら、1・2・4・8・15秒…と間をあけて、探すところからやり直す。
+///  - つなぎ直したら、切れる前に覚えていた写真の番号と比べて、切れている間に撮った写真も受け取る。
+///  - 同じ写真(ファイル名と撮影日時が同じ)は、二度受け取らない。
+/// UIKit を使わない(クラウドの Mac の自動テストでも動かすため)。
+final class CameraKeeper: @unchecked Sendable {
+    enum Phase: Equatable {
+        case stopped
+        case searching
+        case connecting
+        case connected
+        case waitingRetry(seconds: Double)
+    }
+
+    struct Options {
+        var guid: [UInt8]
+        var friendlyName = "iPad mini"
+        var pollSeconds = 2.0
+        var pollTimeout: TimeInterval = 5
+        var maxBackoff = 15.0
+    }
+
+    /// 探し始める。見つかったら found(住所, ポート)、あきらめたら gaveUp() を呼んでもらう。
+    var discover: (_ found: @escaping @Sendable (String, UInt16) -> Void, _ gaveUp: @escaping @Sendable () -> Void) -> Void = { _, _ in }
+    /// 探すのをやめる
+    var stopDiscovery: () -> Void = {}
+
+    var onLog: @Sendable (String) -> Void = { _ in }
+    var onImage: @Sendable (Data, String) -> Void = { _, _ in }
+    var onPhase: @Sendable (Phase) -> Void = { _ in }
+
+    let options: Options
+    private let queue = DispatchQueue(label: "CameraKeeper")
+    private var running = false
+    private var generation = 0
+    private var session: PTPSession?
+    private var phase: Phase = .stopped
+    private var lastHandles: Set<UInt32>?
+    private var receivedKeys = Set<String>()
+    private var failures = 0
+    private var connectedAt: Date?
+    private var startedAt = Date()
+    private var retryWork: DispatchWorkItem?
+
+    // 記録用の数
+    private(set) var connectCount = 0
+    private(set) var dropCount = 0
+    private(set) var longestSeconds: Double = 0
+    private(set) var receivedCount = 0
+
+    init(options: Options) { self.options = options }
+
+    private func log(_ text: String) {
+        let t = Date().timeIntervalSince(startedAt)
+        onLog(String(format: "[%.0f秒] 【見張り】", t) + text)
+    }
+
+    private func setPhase(_ p: Phase) {
+        phase = p
+        onPhase(p)
+    }
+
+    func start() {
+        queue.async { [self] in
+            guard !running else { return }
+            running = true
+            startedAt = Date()
+            failures = 0
+            log("始めます。カメラを探します")
+            beginSearch()
+        }
+    }
+
+    func stop() {
+        queue.async { [self] in
+            guard running else { return }
+            running = false
+            generation += 1
+            retryWork?.cancel(); retryWork = nil
+            stopDiscovery()
+            let s = session
+            session = nil
+            s?.stop()
+            setPhase(.stopped)
+            log("止めました。" + summaryText())
+        }
+    }
+
+    /// アプリが前に戻ってきたときなど: 待ち時間の途中なら、すぐにやり直す
+    func nudge() {
+        queue.async { [self] in
+            guard running, case .waitingRetry = phase else { return }
+            retryWork?.cancel(); retryWork = nil
+            log("待ち時間を飛ばして、すぐにやり直します")
+            beginSearch()
+        }
+    }
+
+    func summaryText() -> String {
+        String(format: "つながった回数 %d、切れた回数 %d、いちばん長く続いた時間 %.0f 秒、受け取った写真 %d 枚",
+               connectCount, dropCount, longestSeconds, receivedCount)
+    }
+
+    // MARK: - ここから下は queue の上で動く
+
+    private func beginSearch() {
+        guard running else { return }
+        generation += 1
+        let gen = generation
+        setPhase(.searching)
+        stopDiscovery()
+        discover({ [weak self] host, port in
+            self?.queue.async { self?.found(host: host, port: port, gen: gen) }
+        }, { [weak self] in
+            self?.queue.async { self?.searchGaveUp(gen: gen) }
+        })
+    }
+
+    private func searchGaveUp(gen: Int) {
+        guard running, gen == generation, phase == .searching else { return }
+        log("カメラが見つかりませんでした")
+        scheduleRetry()
+    }
+
+    private func found(host: String, port: UInt16, gen: Int) {
+        guard running, gen == generation else { return }
+        if session != nil {
+            // つながっている間に、カメラがもう一度名乗った(待ち受けを閉じていないので届く)
+            log("カメラがもう一度名乗りました(\(host):\(port))。いまの接続はそのまま使います")
+            return
+        }
+        guard phase == .searching else { return }
+        setPhase(.connecting)
+        log("カメラが見つかりました(\(host):\(port))。会話を始めます")
+        var cfg = PTPSession.Config(host: host, port: port, guid: options.guid, friendlyName: options.friendlyName,
+                                    pollSeconds: options.pollSeconds)
+        cfg.liveProbe = false
+        cfg.readFujiChanges = false
+        cfg.previousHandles = lastHandles
+        cfg.pollTimeout = options.pollTimeout
+        let s = PTPSession(config: cfg)
+        s.onLog = { [weak self] line in self?.onLog(line) }
+        s.alreadyReceived = { [weak self] key in
+            guard let self = self else { return false }
+            return self.queue.sync { self.receivedKeys.contains(key) }
+        }
+        s.onReceivedKey = { [weak self] key in
+            guard let self = self else { return }
+            self.queue.sync { _ = self.receivedKeys.insert(key) }
+        }
+        s.onHandles = { [weak self] hs in
+            guard let self = self else { return }
+            self.queue.async { if gen == self.generation { self.lastHandles = hs } }
+        }
+        s.onImage = { [weak self] data, note in
+            guard let self = self else { return }
+            self.queue.async { self.receivedCount += 1 }
+            self.onImage(data, note)
+        }
+        s.onConnected = { [weak self] in
+            guard let self = self else { return }
+            self.queue.async {
+                guard gen == self.generation else { return }
+                self.connectCount += 1
+                self.failures = 0
+                self.connectedAt = Date()
+                self.setPhase(.connected)
+                self.log("つながりました(\(self.connectCount)回目)")
+            }
+        }
+        s.onFinished = { [weak self] in
+            guard let self = self else { return }
+            self.queue.async { self.sessionEnded(gen: gen) }
+        }
+        session = s
+        s.start()
+    }
+
+    private func sessionEnded(gen: Int) {
+        guard gen == generation else { return }
+        session = nil
+        guard running else { return }
+        if let at = connectedAt {
+            let secs = Date().timeIntervalSince(at)
+            longestSeconds = max(longestSeconds, secs)
+            dropCount += 1
+            log(String(format: "接続が切れました(つながっていた時間 %.0f 秒)。", secs) + summaryText())
+        } else {
+            log("会話を始められませんでした")
+        }
+        connectedAt = nil
+        scheduleRetry()
+    }
+
+    private func scheduleRetry() {
+        guard running else { return }
+        stopDiscovery()
+        failures += 1
+        let wait = min(pow(2.0, Double(failures - 1)), options.maxBackoff)
+        setPhase(.waitingRetry(seconds: wait))
+        log(String(format: "%.0f 秒待ってから、探すところからやり直します", wait))
+        let gen = generation
+        let w = DispatchWorkItem { [weak self] in
+            guard let self = self, self.running, gen == self.generation else { return }
+            self.retryWork = nil
+            self.beginSearch()
+        }
+        retryWork = w
+        queue.asyncAfter(deadline: .now() + wait, execute: w)
+    }
+}

@@ -86,6 +86,7 @@ struct ContentView: View {
     @StateObject private var portScanner = PortScanner()
     @StateObject private var handshake = TetherHandshake()
     @StateObject private var lab = TetherLab()
+    @StateObject private var lab10 = Test10Lab()
     @State private var count = 0
     @State private var host = ""
     @State private var scanHost = "192.168.1.38"
@@ -96,6 +97,11 @@ struct ContentView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 Text("練習用アプリ").font(.largeTitle).bold()
+
+                Test10View(lab: lab10)
+
+                Divider()
+                Text("ここから下は、これまでのテスト1〜9です(テスト10と同時には使わないでください)").font(.footnote)
 
                 Text("テスト1:画面が出て、ボタンが押せれば成功").font(.title2).bold()
                 Button("押してみる") { count += 1 }

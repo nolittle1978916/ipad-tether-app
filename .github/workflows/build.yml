@@ -26,6 +26,16 @@ jobs:
           sleep 1
           ./selftest 25742 live 25743 25744
 
+      - name: Self-test of automatic reconnection (test 10, fake camera drops the connection)
+        run: |
+          swiftc -swift-version 5 Sources/PTPIP.swift Sources/PTPSession.swift Sources/CameraKeeper.swift Tests/ReconnectTest/main.swift -o reconnecttest
+          python3 Tests/fake_camera.py --port 25745 --shot-delay 3 --drop-after 7 --shot-while-down --renumber-on-drop &
+          sleep 1
+          ./reconnecttest 25745 renumber
+          python3 Tests/fake_camera.py --port 25746 --shot-delay 3 --drop-after 7 --shot-while-down &
+          sleep 1
+          ./reconnecttest 25746
+
       - name: Self-test of the Link+ print path (fake printer, no film)
         run: |
           swiftc -swift-version 5 Sources/LinkPlusProtocol.swift Sources/LinkPlusClient.swift Sources/LinkPlusBLE.swift Sources/PrintImage.swift Tests/LinkPlusSelfTest/main.swift -o lp_selftest

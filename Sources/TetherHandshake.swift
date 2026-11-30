@@ -18,6 +18,11 @@ final class TetherHandshake: ObservableObject, @unchecked Sendable {
     /// テスト7用: カメラが名乗ったあとに、「ここの住所とポートで会話を始めて」と知らせる
     var onCameraAnnounced: ((String, UInt16) -> Void)?
     var onFinished: (() -> Void)?
+    /// テスト10用: true なら、カメラが名乗ったあとも待ち受けを閉じない(カメラがもう一度名乗ったときにも返事をする)。
+    /// 前の版は90秒で待ち受けを閉じていた。130秒で切れた件の原因の候補なので、テスト10では閉じない。
+    var keepListening = false
+    /// カメラが見つからないとき、あきらめるまでの秒数
+    var giveUpSeconds: Double = 90
 
     private let queue = DispatchQueue(label: "TetherHandshake")
     private var listener: NWListener?
@@ -141,11 +146,12 @@ final class TetherHandshake: ObservableObject, @unchecked Sendable {
         t.setEventHandler { [weak self] in
             guard let self = self, id == self.runID, self.active else { return }
             let elapsed = Date().timeIntervalSince(self.startedAt)
-            if elapsed > 90 {
+            if self.keepListening && self.gotCamera { return }
+            if elapsed > self.giveUpSeconds {
                 if self.gotCamera {
-                    self.log("90秒たちました。終了します")
+                    self.log("\(Int(self.giveUpSeconds))秒たちました。終了します")
                 } else {
-                    self.log("90秒たちました。カメラからの接続は来ませんでした。終了します")
+                    self.log("\(Int(self.giveUpSeconds))秒たちました。カメラからの接続は来ませんでした。終了します")
                 }
                 self.finishRun()
                 return

@@ -148,6 +148,15 @@ final class PTPSession: @unchecked Sendable {
         var videoPort: UInt16 = 55742
         /// true: 会話のあと、ライブビューを試す(テスト8)。ここで使う命令は、OpenCapture を開く・閉じる・読むだけ。
         var liveProbe: Bool = true
+        /// true: 撮影待ちの間、富士の「変わったこと」の一覧(0xD212)も読む(テスト7・8の調べもの用)。テスト10では読まない。
+        var readFujiChanges: Bool = true
+        /// つなぎ直しのとき: 切れる前に覚えていた写真の番号の一覧。nil なら初めての接続(カードにある写真は受け取らない)。
+        /// 一覧があるときは、そこに無い番号を「切れている間に撮った写真」として受け取る。
+        var previousHandles: Set<UInt32>? = nil
+        /// つなぎ直しのときに、さかのぼって調べる写真の数の上限(カードの写真が多いときに時間がかからないように)
+        var maxCatchUp: Int = 20
+        /// 写真の一覧を読む命令の返事を待つ秒数(これを過ぎたら、切れたとみなす)
+        var pollTimeout: TimeInterval = 5
     }
 
     private enum LoopItem: Sendable {
@@ -162,6 +171,14 @@ final class PTPSession: @unchecked Sendable {
     /// ライブビューの映像(JPEG 1枚)が届いたとき
     var onLiveFrame: @Sendable (Data) -> Void = { _ in }
     var onFinished: @Sendable () -> Void = {}
+    /// セッションが開けて、撮影待ちに入る直前(つながった)
+    var onConnected: @Sendable () -> Void = {}
+    /// 写真の番号の一覧を読むたびに、その一覧を知らせる(つなぎ直しのときに使う)
+    var onHandles: @Sendable (Set<UInt32>) -> Void = { _ in }
+    /// 「ファイル名|撮影日時」で、もう受け取った写真かを答える(二重に受け取らないため)
+    var alreadyReceived: @Sendable (String) -> Bool = { _ in false }
+    /// 受け取った写真の「ファイル名|撮影日時」を知らせる
+    var onReceivedKey: @Sendable (String) -> Void = { _ in }
 
     private let queue = DispatchQueue(label: "PTPSession")
     private let lock = NSLock()
@@ -173,6 +190,8 @@ final class PTPSession: @unchecked Sendable {
     private var finisher: (@Sendable () -> Void)?
     /// 富士式の会話のあとは、USB と同じ形のコンテナで命令する
     private var usbStyle = false
+    /// 受け取りの途中で失敗した写真の番号(つなぎ直したあとに、もう一度受け取るため、一覧の知らせから外す)
+    private var failedHandles = Set<UInt32>()
 
     init(config: Config) { self.config = config }
 
@@ -450,6 +469,7 @@ final class PTPSession: @unchecked Sendable {
 
             // 5. いまカメラにある写真の一覧(最初の状態として覚える)
             var known = Set<UInt32>()
+            var catchUp: [UInt32] = []
             var pollOK = true
             do {
                 let st = try await transact(cmd, op: 0x1004)
@@ -459,7 +479,17 @@ final class PTPSession: @unchecked Sendable {
                     var r = ByteReader(h.data)
                     let handles = try r.u32Array()
                     known = Set(handles)
-                    log("いまカメラにある写真の数: \(handles.count) 枚(受け取りません。目印として覚えます)")
+                    if let prev = config.previousHandles {
+                        let fresh = handles.filter { !prev.contains($0) }.sorted()
+                        log("つなぎ直しました。いまカメラにある写真の数: \(handles.count) 枚、切れる前に無かった番号: \(fresh.count) 個")
+                        catchUp = Array(fresh.suffix(max(config.maxCatchUp, 0)))
+                        if fresh.count > catchUp.count {
+                            log("多いので、番号の大きいほうから \(catchUp.count) 個だけ調べます")
+                        }
+                    } else {
+                        log("いまカメラにある写真の数: \(handles.count) 枚(受け取りません。目印として覚えます)")
+                    }
+                    onHandles(known.subtracting(catchUp).subtracting(failedHandles))
                 } else {
                     pollOK = false
                     log("GetObjectHandles の返事: \(codeText(h))。定期確認はやめて、通知だけで待ちます")
@@ -468,6 +498,15 @@ final class PTPSession: @unchecked Sendable {
                 pollOK = false
                 log("写真の一覧を読めませんでした(\(error))。定期確認はやめて、通知だけで待ちます")
             }
+
+            onConnected()
+            var shots = 0
+            for handle in catchUp {
+                if isStopped { break }
+                log("切れている間に撮った写真かもしれないので調べます(番号 \(handle))")
+                shots += await fetchObject(cmd, handle: handle)
+            }
+            if !catchUp.isEmpty { onHandles(known.subtracting(failedHandles)) }
 
             // 5.5 ライブビューを試す(テスト8)
             if connectedWithFuji, config.liveProbe {
@@ -508,9 +547,8 @@ final class PTPSession: @unchecked Sendable {
                 }
             }
 
-            var shots = 0
             // 富士式: 設定項目 0xD212 は「変わったこと」の一覧(読むだけ)。半押しなどの合図が出るかを調べる
-            var fujiEventsOn = connectedWithFuji
+            var fujiEventsOn = connectedWithFuji && config.readFujiChanges
             var fujiEventFails = 0
             var fujiEventLogs = 0
             for await item in items {
@@ -552,15 +590,18 @@ final class PTPSession: @unchecked Sendable {
                     }
                     guard pollOK else { continue }
                     do {
-                        let h = try await transact(cmd, op: 0x1007, params: [0xFFFF_FFFF, 0, 0])
+                        let h = try await transact(cmd, op: 0x1007, params: [0xFFFF_FFFF, 0, 0], timeout: config.pollTimeout)
                         if h.code == 0x2001 {
                             var r = ByteReader(h.data)
-                            let fresh = try r.u32Array().filter { !known.contains($0) }.sorted()
+                            let all = try r.u32Array()
+                            let fresh = all.filter { !known.contains($0) }.sorted()
                             for handle in fresh {
                                 log("定期確認で、新しい写真を見つけました(番号 \(handle))")
                                 known.insert(handle)
                                 shots += await fetchObject(cmd, handle: handle)
                             }
+                            known.formUnion(all)
+                            onHandles(Set(all).subtracting(failedHandles))
                         }
                     } catch {
                         log("定期確認に失敗: \(error)")
@@ -810,6 +851,11 @@ final class PTPSession: @unchecked Sendable {
             } catch {
                 log("写真の情報を読み取れませんでした(\(error))。中身: " + PTPNames.hexBytes(ir.data, limit: 80) + "。そのまま受け取りを試します")
             }
+            let key = o.filename.isEmpty ? "" : "\(o.filename)|\(o.captureDate)"
+            if !key.isEmpty && alreadyReceived(key) {
+                log("この写真(\(o.filename))は、もう受け取っています。飛ばします")
+                return 0
+            }
             let lower = o.filename.lowercased()
             let isJPEG = o.format == 0x3801 || lower.hasSuffix(".jpg") || lower.hasSuffix(".jpeg") || o.filename.isEmpty
             guard isJPEG else {
@@ -840,6 +886,7 @@ final class PTPSession: @unchecked Sendable {
             let kb = gr.data.count / 1024
             log(String(format: "★★★ 写真を受け取りました: %d KB、%.1f 秒、%.1f MB/秒", kb, sec, Double(gr.data.count) / 1_048_576 / sec))
             if gr.data.count >= 2 && gr.data[0] == 0xFF && gr.data[1] == 0xD8 {
+                if !key.isEmpty { onReceivedKey(key) }
                 onImage(Data(gr.data), "\(o.filename)  \(o.width)×\(o.height)  \(kb) KB  受信 \(String(format: "%.1f", sec)) 秒")
                 return 1
             } else {
@@ -847,6 +894,7 @@ final class PTPSession: @unchecked Sendable {
                 return 0
             }
         } catch {
+            failedHandles.insert(handle)
             log("写真の受け取りに失敗: \(error)")
             return 0
         }

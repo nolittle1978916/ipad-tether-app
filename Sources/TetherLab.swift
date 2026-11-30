@@ -33,7 +33,7 @@ final class TetherLab: ObservableObject, @unchecked Sendable {
         liveFrameCount = 0
         isRunning = true
         // 撮影のあいだ、iPad が自動で画面を暗くして通信が切れることを防ぐ(130秒で切れた原因の候補)
-        Task { @MainActor in UIApplication.shared.isIdleTimerDisabled = true }
+        Task { @MainActor in ScreenAwake.hold("test7") }
         session = nil
         handshake.logSink = { [weak self] line in self?.add("(出会い) " + line) }
         handshake.onCameraAnnounced = { [weak self] host, port in self?.startSession(host: host, port: port) }
@@ -42,7 +42,7 @@ final class TetherLab: ObservableObject, @unchecked Sendable {
                 guard let self = self else { return }
                 if self.session == nil {
                     self.isRunning = false
-                    Task { @MainActor in UIApplication.shared.isIdleTimerDisabled = false }
+                    Task { @MainActor in ScreenAwake.release("test7") }
                 }
             }
         }
@@ -73,7 +73,7 @@ final class TetherLab: ObservableObject, @unchecked Sendable {
             DispatchQueue.main.async {
                 self?.isRunning = false
             }
-            Task { @MainActor in UIApplication.shared.isIdleTimerDisabled = false }
+            Task { @MainActor in ScreenAwake.release("test7") }
         }
         DispatchQueue.main.async { [weak self] in self?.session = s }
         s.start()
@@ -83,7 +83,7 @@ final class TetherLab: ObservableObject, @unchecked Sendable {
         handshake.stop()
         session?.stop()
         isRunning = false
-        Task { @MainActor in UIApplication.shared.isIdleTimerDisabled = false }
+        Task { @MainActor in ScreenAwake.release("test7") }
     }
 
     func copyLog() {

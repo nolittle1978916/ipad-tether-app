@@ -11,6 +11,10 @@
   映像の入口は「18バイトの頭(先頭4バイトが全体の長さ)+JPEG」を繰り返し送る。TerminateOpenCapture(0x1018)は、
   InitiateOpenCapture の命令番号と同じ番号が渡されたときだけ成功にする。--live なしでは、InitiateOpenCapture は「未対応(0x2005)」と返す。
 - 設定項目 0xDF00/0xDF01/0xDF24/0xDF25 は、「未対応(0x200A)」と返す。
+- --drop-after 秒 を付けると、最初のセッションを開いてからその秒数で、接続を切る(切れたときの再現。テスト10)。
+  --shot-while-down を付けると、切れている間に1枚撮ったことにする。--renumber-on-drop を付けると、
+  切れたあと写真の番号を付け直す(番号が変わっても、同じ写真を二度受け取らないかを確かめる)。
+- 写真のファイル名は、撮った順に DSCF0001.JPG、DSCF0002.JPG…。
 
 このにせカメラは、私(作った側)の理解どおりに答えるだけなので、確かめられるのは
 「アプリの読み書きの部品にまちがいがないか」まで。本物の X-H2 が同じように答える保証ではない。
@@ -55,10 +59,10 @@ def device_info():
             + ptp_str('FUJIFILM') + ptp_str('X-H2 (fake)') + ptp_str('Ver.0.00'))
 
 
-def object_info():
+def object_info(n=1):
     return (u32(0x00010001) + u16(0x3801) + u16(0) + u32(len(JPEG)) + u16(0x3808) + u32(5000)
             + u32(160) + u32(120) + u32(6000) + u32(4000) + u32(24) + u32(0) + u16(0) + u32(0) + u32(1)
-            + ptp_str('DSCF0001.JPG') + ptp_str('20261130T120000') + ptp_str('') + ptp_str(''))
+            + ptp_str('DSCF%04d.JPG' % n) + ptp_str('20261130T1200%02d' % n) + ptp_str('') + ptp_str(''))
 
 
 class State:
@@ -76,6 +80,11 @@ class State:
         self.video_port = 0
         self.open_tid = None
         self.live_servers_started = False
+        self.names = {}  # 写真の番号 -> 撮った順(1, 2, ...)
+        self.drop_after = 0.0
+        self.dropped = False
+        self.shot_while_down = False
+        self.renumber_on_drop = False
 
 
 def recv_exact(sock, n):
@@ -121,6 +130,7 @@ def schedule_shot(state):
         time.sleep(state.shot_delay)
         with state.lock:
             state.handles.append(1)
+            state.names[1] = 1
             socks = list(state.event_socks)
         for s in socks:
             try:
@@ -129,6 +139,34 @@ def schedule_shot(state):
                 pass
 
     threading.Thread(target=shoot, daemon=True).start()
+
+
+def schedule_drop(state, sock):
+    with state.lock:
+        if state.drop_after <= 0 or state.dropped:
+            return
+        state.dropped = True
+
+    def drop():
+        time.sleep(state.drop_after)
+        print('fake camera: dropping the connection', flush=True)
+        try:
+            sock.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
+        sock.close()
+        with state.lock:
+            if state.shot_while_down:
+                n = len(state.names) + 1
+                h = max(state.handles or [0]) + 1
+                state.handles.append(h)
+                state.names[h] = n
+            if state.renumber_on_drop:
+                state.names = {h + 100: n for h, n in state.names.items()}
+                state.handles = [h + 100 for h in state.handles]
+            print('fake camera: photos now', state.names, flush=True)
+
+    threading.Thread(target=drop, daemon=True).start()
 
 
 def make_frame_jpeg(i):
@@ -232,6 +270,7 @@ def handle(sock, state):
                         code = 0x2005
                     else:
                         schedule_shot(state)
+                        schedule_drop(state, sock)
                 elif op == 0x1001:
                     send_usb_data(sock, op, tid, device_info())
                 elif op == 0x1015 and params and params[0] in (0xDF00, 0xDF01, 0xDF24, 0xDF25):
@@ -270,7 +309,9 @@ def handle(sock, state):
                         hs = list(state.handles)
                     send_usb_data(sock, op, tid, arr32(hs))
                 elif op == 0x1008:
-                    send_usb_data(sock, op, tid, object_info())
+                    with state.lock:
+                        n = state.names.get(params[0] if params else 1, 1)
+                    send_usb_data(sock, op, tid, object_info(n))
                 elif op == 0x1009:
                     if state.no_getobject:
                         code = 0x2005
@@ -300,12 +341,18 @@ def main():
     ap.add_argument('--live', action='store_true')
     ap.add_argument('--event-port', type=int, default=25743)
     ap.add_argument('--video-port', type=int, default=25744)
+    ap.add_argument('--drop-after', type=float, default=0.0)
+    ap.add_argument('--shot-while-down', action='store_true')
+    ap.add_argument('--renumber-on-drop', action='store_true')
     args = ap.parse_args()
     state = State(args.shot_delay)
     state.no_getobject = args.no_getobject
     state.live = args.live
     state.event_port = args.event_port
     state.video_port = args.video_port
+    state.drop_after = args.drop_after
+    state.shot_while_down = args.shot_while_down
+    state.renumber_on_drop = args.renumber_on_drop
     srv = socket.socket()
     srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     srv.bind(('127.0.0.1', args.port))
