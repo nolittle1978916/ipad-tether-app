@@ -198,6 +198,19 @@ final class PTPSession: @unchecked Sendable {
         lock.lock(); links.append(link); lock.unlock()
     }
 
+    private func setFinisher(_ f: @escaping @Sendable () -> Void) {
+        lock.lock(); finisher = f; lock.unlock()
+    }
+
+    private func closeAllLinks() {
+        lock.lock()
+        let l = links
+        links = []
+        finisher = nil
+        lock.unlock()
+        l.forEach { $0.cancel() }
+    }
+
     private func nextTid() -> UInt32 {
         lock.lock(); defer { lock.unlock() }
         tid += 1
@@ -250,12 +263,7 @@ final class PTPSession: @unchecked Sendable {
         defer {
             ticker?.cancel()
             reader?.cancel()
-            lock.lock()
-            let l = links
-            links = []
-            finisher = nil
-            lock.unlock()
-            l.forEach { $0.cancel() }
+            closeAllLinks()
         }
         do {
             // 1. 会話用の入口
@@ -308,10 +316,13 @@ final class PTPSession: @unchecked Sendable {
             let infoRes = try await transact(cmd, op: 0x1001)
             log("GetDeviceInfo の返事: \(codeText(infoRes))、データ \(infoRes.data.count) バイト")
             var info: PTPDeviceInfo?
+            var supportedProps = Set<UInt16>()
+            var propReads = 0
             if infoRes.code == 0x2001 {
                 do {
                     let d = try PTPIPCodec.parseDeviceInfo(infoRes.data)
                     info = d
+                    supportedProps = Set(d.properties)
                     log("カメラ: \(d.manufacturer) \(d.model)、バージョン \(d.deviceVersion)")
                     log("対応している命令(\(d.operations.count)個): " + PTPNames.hex16List(d.operations))
                     log("対応している通知(\(d.events.count)個): " + PTPNames.hex16List(d.events))
@@ -358,9 +369,7 @@ final class PTPSession: @unchecked Sendable {
             // 6. 撮影を待つ
             log("▶ カメラで撮影してください。半押し→離す→全押し、の順に試してください。通知が来たら、時刻つきで記録します")
             let (items, cont) = AsyncStream<LoopItem>.makeStream()
-            lock.lock()
-            finisher = { cont.finish() }
-            lock.unlock()
+            setFinisher { cont.finish() }
 
             if let ev = evLink {
                 reader = Task { [self] in
@@ -402,6 +411,13 @@ final class PTPSession: @unchecked Sendable {
                     if code == 0x4002, let h = params.first, !known.contains(h) {
                         known.insert(h)
                         shots += await fetchObject(cmd, handle: h)
+                    } else if code == 0x4006, let prop = params.first, let p16 = UInt16(exactly: prop),
+                              supportedProps.contains(p16), propReads < 80 {
+                        // 設定が変わった通知: 何の項目が、いくつに変わったかを読む(半押しの合図を探すため)
+                        propReads += 1
+                        if let r = try? await transact(cmd, op: 0x1015, params: [prop], timeout: 5) {
+                            log("  → 設定項目 \(PTPNames.hex16(p16)) の値: \(codeText(r))、" + PTPNames.hexBytes(r.data))
+                        }
                     }
                 case .tick:
                     guard pollOK else { continue }

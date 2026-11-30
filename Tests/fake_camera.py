@@ -100,7 +100,18 @@ def schedule_shot(state):
                 s.sendall(pkt(8, u16(0x4002) + u32(0) + u32(1) + u32(0) + u32(0)))
             except OSError:
                 pass
+
+    def prop_changed():
+        time.sleep(1.5)
+        with state.lock:
+            socks = list(state.event_socks)
+        for s in socks:
+            try:
+                s.sendall(pkt(8, u16(0x4006) + u32(0) + u32(0xD212) + u32(0) + u32(0)))
+            except OSError:
+                pass
     threading.Thread(target=shoot, daemon=True).start()
+    threading.Thread(target=prop_changed, daemon=True).start()
 
 
 def handle(sock, state):

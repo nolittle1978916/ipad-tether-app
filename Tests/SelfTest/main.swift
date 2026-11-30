@@ -52,6 +52,7 @@ check(allLogs.contains("X-H2 (fake)"), "カメラのモデル名を読み取れ�
 check(allLogs.contains("0xD173"), "ライブビューの手がかり(0xD173)を見つけられた")
 check(allLogs.contains("接続番号 7"), "接続番号を読み取れた")
 check(allLogs.contains("OpenSession の返事: 0x2001"), "OpenSession が成功した")
+check(allLogs.contains("設定項目 0xD212 の値"), "「設定が変わった」通知のあと、その項目の値を読めた")
 
 if failures.isEmpty {
     print("SELFTEST OK")
