@@ -54,6 +54,8 @@ check(allLogs.contains("接続番号 7"), "接続番号を読み取れた")
 check(allLogs.contains("OpenSession の返事: 0x2001"), "OpenSession が成功した")
 check(allLogs.contains("1回目の挨拶は失敗しました"), "1回目の挨拶が無視されても、つなぎ直せた")
 check(allLogs.contains("挨拶の書き方: 富士式"), "富士式の挨拶で話しかけた")
+check(allLogs.contains("いまは受け付けられない"), "「使用中」と返されても、つなぎ直さず挨拶を送り直した")
+check(allLogs.contains("2回断られたあと、カメラが受け入れました"), "2回断られたあとで受け入れられた")
 check(allLogs.contains("【カメラの変化(0xD212)】1件: 0xD21C=0x2"), "カメラの「変わったこと」の一覧(0xD212)を読めた")
 
 if failures.isEmpty {

@@ -2,6 +2,7 @@
 """動作確認用の「にせのカメラ」(本物のカメラではありません)。富士フイルム式の挨拶で答える。
 
 - 1回目の接続は、挨拶を読んだあと、何も返さずに閉じる(本物のカメラが最初は返事をしなかったことの再現と、つなぎ直しの確認)。
+- 2回目の接続は、最初の2回の挨拶に「使用中(Init_Fail 0x2019)」と返し、3回目の挨拶で受け入れる。
 - 2回目からは、「版(0x8F53E4F2)、GUID、名前(54バイト)」で全体82バイトの挨拶だけを受け付ける。標準の書き方は無視して閉じる。
 - OpenSession は、番号(トランザクション)が 1 のときだけ成功にする。
 
@@ -127,6 +128,11 @@ def handle(sock, state):
                 sock.close()
                 return
             guid = payload[4:20]
+            # 2回目の接続では、最初の2回は「使用中(0x2019)」と返す(カメラの画面で人が OK を押すのを待つ様子の再現)
+            if nth == 2:
+                for _ in range(2):
+                    sock.sendall(pkt(5, u32(0x2019)))
+                    typ, payload = read_packet(sock)
             sock.sendall(pkt(2, u32(7) + guid + 'FakeX-H2'.encode('utf-16-le') + b'\x00\x00'))
             while True:
                 typ, payload = read_packet(sock)

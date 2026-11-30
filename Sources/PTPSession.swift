@@ -290,17 +290,33 @@ final class PTPSession: @unchecked Sendable {
                     let hello = fuji ? PTPIPCodec.fujiInitCommandRequest(name: config.friendlyName)
                                      : PTPIPCodec.initCommandRequest(guid: config.guid, name: config.friendlyName)
                     log("送った挨拶(\(hello.count)バイト): " + PTPNames.hexBytes([UInt8](hello), limit: 40))
+                    // 富士式で「いまは受け付けられない」(0x2019 など)と返されたときは、つなぎ直さず、同じ接続で挨拶を送り直す。
+                    // (カメラの画面に確認が出ているときに、人が OK などを押す時間を取るため。libfuji の手順と同じ形)
+                    var busyRounds = 0
                     try await link.send(hello)
-                    let ack = try await link.nextPacket(timeout: 6)
+                    var received = try await link.nextPacket(timeout: 6)
+                    while fuji, PTPIPType(rawValue: received.type) == .initFail, busyRounds < 45 {
+                        busyRounds += 1
+                        if busyRounds == 1 {
+                            log("カメラが「いまは受け付けられない」と返しました(" + PTPSession.initFailText(received.payload) + ")。カメラの画面に確認(OK・変更・再試行など)が出ていたら、押してください。接続は切らず、同じ接続で挨拶を送り直します(最大45秒)")
+                        } else if busyRounds % 5 == 0 {
+                            log("まだ受け付けられません(\(busyRounds)回目): " + PTPSession.initFailText(received.payload))
+                        }
+                        try await Task.sleep(nanoseconds: 1_000_000_000)
+                        try await link.send(hello)
+                        received = try await link.nextPacket(timeout: 6)
+                    }
+                    let ack = received
                     guard let ackType = PTPIPType(rawValue: ack.type) else {
                         throw PTPError.protocolError("知らない種類の返事(\(ack.type)): " + PTPNames.hexBytes(ack.payload))
                     }
                     if ackType == .initFail {
-                        throw PTPError.protocolError("カメラに断られました(Init_Fail): " + PTPNames.hexBytes(ack.payload))
+                        throw PTPError.protocolError("カメラに断られました(Init_Fail): " + PTPSession.initFailText(ack.payload))
                     }
                     guard ackType == .initCommandAck else {
                         throw PTPError.protocolError("最初の返事が想定と違います(種類 \(ack.type)): " + PTPNames.hexBytes(ack.payload))
                     }
+                    if busyRounds > 0 { log("★ \(busyRounds)回断られたあと、カメラが受け入れました") }
                     log("カメラの返事(\(ack.payload.count + 8)バイト): " + PTPNames.hexBytes(ack.payload, limit: 40))
                     ackInfo = try PTPIPCodec.parseInitCommandAck(ack.payload)
                     cmdLink = link
@@ -505,6 +521,18 @@ final class PTPSession: @unchecked Sendable {
             } else {
                 log("✖ 途中で止まりました: \(error)")
             }
+        }
+    }
+
+    /// Init_Fail の理由番号を、読みやすくする(富士独自の番号は、公開資料にもとづく)
+    static func initFailText(_ payload: [UInt8]) -> String {
+        let hex = PTPNames.hexBytes(payload)
+        guard payload.count >= 4 else { return hex }
+        let code = UInt32(payload[0]) | (UInt32(payload[1]) << 8) | (UInt32(payload[2]) << 16) | (UInt32(payload[3]) << 24)
+        switch code {
+        case 0x2019: return "理由 0x2019 = 富士の「使用中(DeviceBusy)」。" + hex
+        case 0x201D: return "理由 0x201D = 富士の「パラメータが違う(挨拶の版が違う)」。" + hex
+        default: return String(format: "理由 0x%X。", code) + hex
         }
     }
 
