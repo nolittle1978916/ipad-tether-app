@@ -85,10 +85,12 @@ struct ContentView: View {
     @StateObject private var scanner = NetworkScanner()
     @StateObject private var portScanner = PortScanner()
     @StateObject private var handshake = TetherHandshake()
+    @StateObject private var lab = TetherLab()
     @State private var count = 0
     @State private var host = ""
     @State private var scanHost = "192.168.1.38"
     @State private var handshakeHost = "192.168.1.38"
+    @State private var labHost = "192.168.1.38"
 
     var body: some View {
         ScrollView {
@@ -180,6 +182,39 @@ struct ContentView: View {
                         .disabled(!handshake.isRunning)
                 }
                 ForEach(Array(handshake.lines.enumerated()), id: \.offset) { item in
+                    Text(item.element)
+                        .font(.system(.footnote, design: .monospaced))
+                }
+
+                Divider()
+
+                Text("テスト7:カメラと「会話」して、写真を受け取れるか・ライブビューの手がかりがあるかを調べる").font(.title2).bold()
+                Text("テスト6と同じ準備(カメラを起こして、テザー撮影用の接続セットを選ぶ)をしてから押します。出会いの手順のあと、カメラと会話を始め、カメラの情報を読みます。そのあと、カメラで撮影すると、写真がここに届くかを調べます。このテストは、カメラの設定を変えず、読むだけです。")
+                Text("撮影を待つ間に、カメラで「シャッターを半押し→離す→全押し」を順に試してください。半押しのときに、カメラから何か合図が来るかを記録します。最後に「記録をコピー」を押して、内容をチャットに貼ってください。")
+                TextField("例: 192.168.1.38", text: $labHost)
+                    .textFieldStyle(.roundedBorder)
+                    .keyboardType(.numbersAndPunctuation)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                HStack {
+                    Button("始める") { lab.start(cameraHost: labHost) }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(lab.isRunning)
+                    Button("止める") { lab.stop() }
+                        .buttonStyle(.bordered)
+                        .disabled(!lab.isRunning)
+                    Button("記録をコピー") { lab.copyLog() }
+                        .buttonStyle(.bordered)
+                }
+                Text("受け取った写真: \(lab.receivedCount) 枚")
+                if let img = lab.image {
+                    Image(uiImage: img)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(maxHeight: 420)
+                    Text(lab.imageNote).font(.footnote)
+                }
+                ForEach(Array(lab.lines.enumerated()), id: \.offset) { item in
                     Text(item.element)
                         .font(.system(.footnote, design: .monospaced))
                 }

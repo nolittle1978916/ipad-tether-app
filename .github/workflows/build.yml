@@ -13,6 +13,13 @@ jobs:
       - name: Show Xcode version
         run: xcodebuild -version
 
+      - name: Self-test against a fake camera
+        run: |
+          python3 Tests/fake_camera.py --port 25740 --shot-delay 4 &
+          sleep 1
+          swiftc -swift-version 5 Sources/PTPIP.swift Sources/PTPSession.swift Tests/SelfTest/main.swift -o selftest
+          ./selftest 25740
+
       - name: Install XcodeGen
         run: brew install xcodegen
 

@@ -11,6 +11,11 @@ import Network
 final class TetherHandshake: ObservableObject, @unchecked Sendable {
     @Published var lines: [String] = []
     @Published var isRunning = false
+    /// テスト7用: 記録を別の画面にも流す
+    var logSink: ((String) -> Void)?
+    /// テスト7用: カメラが名乗ったあとに、「ここの住所とポートで会話を始めて」と知らせる
+    var onCameraAnnounced: ((String, UInt16) -> Void)?
+    var onFinished: (() -> Void)?
 
     private let queue = DispatchQueue(label: "TetherHandshake")
     private var listener: NWListener?
@@ -49,6 +54,7 @@ final class TetherHandshake: ObservableObject, @unchecked Sendable {
         let t = Int(Date().timeIntervalSince(startedAt))
         let line = "[\(t)秒] \(text)"
         DispatchQueue.main.async { [weak self] in self?.lines.append(line) }
+        logSink?(line)
     }
 
     private func teardown() {
@@ -62,7 +68,10 @@ final class TetherHandshake: ObservableObject, @unchecked Sendable {
     private func finishRun() {
         teardown()
         active = false
-        DispatchQueue.main.async { [weak self] in self?.isRunning = false }
+        DispatchQueue.main.async { [weak self] in
+            self?.isRunning = false
+            self?.onFinished?()
+        }
     }
 
     private func begin(_ cameraHost: String) {
@@ -211,7 +220,11 @@ final class TetherHandshake: ObservableObject, @unchecked Sendable {
             }
             // 5. 少し待ってから、命令用ポートへつなぎに行く
             self?.queue.asyncAfter(deadline: .now() + 1.0) {
-                self?.probeCommandPort(host: host, port: port, id: id)
+                if let announce = self?.onCameraAnnounced, let p16 = UInt16(exactly: port) {
+                    announce(host, p16)
+                } else {
+                    self?.probeCommandPort(host: host, port: port, id: id)
+                }
             }
         }))
     }
