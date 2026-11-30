@@ -94,27 +94,13 @@ final class TetherHandshake: ObservableObject, @unchecked Sendable {
             log("このiPadの住所: \(myIP) / カメラの住所: \(cameraHost)(同じ Wi-Fi の全部の住所にも送ります)")
         }
 
-        // 1. TCP 51560 で待ち受ける
-        do {
-            let l = try NWListener(using: .tcp, on: NWEndpoint.Port(integerLiteral: 51560))
-            l.stateUpdateHandler = { [weak self] state in
-                switch state {
-                case .ready: self?.log("待ち受けの準備ができました(TCP 51560)")
-                case .failed(let e): self?.log("待ち受けに失敗: \(e)")
-                case .waiting(let e): self?.log("待ち受けが待ち状態: \(e)")
-                default: break
-                }
-            }
-            l.newConnectionHandler = { [weak self] conn in
-                self?.accept(conn, cameraHost: cameraHost, id: id)
-            }
-            l.start(queue: queue)
-            listener = l
-        } catch {
-            log("待ち受けを始められませんでした: \(error)")
-            finishRun()
-            return
+        // 他の実行(テスト6など)が 51560 を使っていたら、先に止めてもらう
+        if let old = TetherHandshake.swapCurrent(self) {
+            old.stopForTakeover()
         }
+
+        // 1. TCP 51560 で待ち受ける(使用中のときは、少し待って最大6回やり直す)
+        startListener(cameraHost: cameraHost, id: id, attempt: 1)
 
         // 2. UDP 51562 に「ここにいるよ」を1秒おきに送る
         var u: NWConnection?
@@ -129,6 +115,7 @@ final class TetherHandshake: ObservableObject, @unchecked Sendable {
                 }
             }
             c.start(queue: queue)
+            armUDPReceive(c, label: cameraHost, id: id)
             udp = c
             u = c
         }
@@ -141,6 +128,7 @@ final class TetherHandshake: ObservableObject, @unchecked Sendable {
             if text == cameraHost { continue }
             let c = NWConnection(host: NWEndpoint.Host(text), port: NWEndpoint.Port(integerLiteral: 51562), using: .udp)
             c.start(queue: queue)
+            armUDPReceive(c, label: text, id: id)
             sweep.append(c)
         }
         log("同じ Wi-Fi の \(sweep.count) か所の住所(\(NetworkScanner.text(base + 1)) から \(NetworkScanner.text(base + 254)))にも送ります")
@@ -179,6 +167,81 @@ final class TetherHandshake: ObservableObject, @unchecked Sendable {
         }
         t.resume()
         timer = t
+    }
+
+    private func startListener(cameraHost: String, id: Int, attempt: Int) {
+        guard id == runID, active else { return }
+        do {
+            let params = NWParameters.tcp
+            params.allowLocalEndpointReuse = true
+            let l = try NWListener(using: params, on: NWEndpoint.Port(integerLiteral: 51560))
+            l.stateUpdateHandler = { [weak self] state in
+                guard let self = self, id == self.runID, self.active else { return }
+                switch state {
+                case .ready:
+                    self.log("待ち受けの準備ができました(TCP 51560)")
+                case .failed(let e):
+                    self.log("待ち受けに失敗(\(attempt)回目): \(e)")
+                    l.cancel()
+                    if attempt < 6 {
+                        self.queue.asyncAfter(deadline: .now() + 1.0) {
+                            self.startListener(cameraHost: cameraHost, id: id, attempt: attempt + 1)
+                        }
+                    } else {
+                        self.log("待ち受けができませんでした。アプリを一度完全に終了して、開き直してください")
+                    }
+                case .waiting(let e):
+                    self.log("待ち受けが待ち状態: \(e)")
+                default:
+                    break
+                }
+            }
+            l.newConnectionHandler = { [weak self] conn in
+                self?.accept(conn, cameraHost: cameraHost, id: id)
+            }
+            l.start(queue: queue)
+            listener = l
+        } catch {
+            log("待ち受けを始められませんでした(\(attempt)回目): \(error)")
+            if attempt < 6 {
+                queue.asyncAfter(deadline: .now() + 1.0) { [weak self] in
+                    self?.startListener(cameraHost: cameraHost, id: id, attempt: attempt + 1)
+                }
+            }
+        }
+    }
+
+    /// カメラが UDP で直接返事をしてきたときに記録する(原因を調べる手がかり)
+    private func armUDPReceive(_ c: NWConnection, label: String, id: Int) {
+        c.receiveMessage { [weak self] data, _, _, error in
+            guard let self = self, id == self.runID, self.active else { return }
+            if let data = data, !data.isEmpty {
+                self.log("UDPの返事がありました。相手 \(label): " + TetherHandshake.show(data))
+                self.armUDPReceive(c, label: label, id: id)
+            } else if error == nil {
+                self.armUDPReceive(c, label: label, id: id)
+            }
+        }
+    }
+
+    // 同じアプリの中で、テスト6とテスト7が同時に 51560 を使わないようにする
+    private static let currentLock = NSLock()
+    private static var current: TetherHandshake?
+
+    private static func swapCurrent(_ new: TetherHandshake) -> TetherHandshake? {
+        currentLock.lock()
+        defer { currentLock.unlock() }
+        let old = current
+        current = new
+        return (old === new) ? nil : old
+    }
+
+    private func stopForTakeover() {
+        queue.sync {
+            guard active else { return }
+            log("別のテストが始まったので、こちらを止めます")
+            finishRun()
+        }
     }
 
     // 3. カメラがつないできた
