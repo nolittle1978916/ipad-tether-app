@@ -122,35 +122,80 @@ enum PrintImage {
         }
         guard let out = ctx.makeImage() else { throw PrintImageError.drawFailed }
 
-        // 上限に収まる、いちばん高い画質を探す(4:2:0 の標準 JPEG になるものだけ)
-        var best: (Data, Double)?
+        // 上限に収まる、いちばん高い画質を探す(4:2:0 の標準 JPEG になるものだけ)。
+        // 細かすぎて、最低の画質でも収まらないときは、少しずつぼかして、もう一度探す。
+        var foundOpt: (Data, Double)?
+        var smallest = Int.max
+        var softNote = ""
+        for scale in [1.0, 0.75, 0.55, 0.4] {
+            let candidate: CGImage
+            if scale == 1.0 {
+                candidate = out
+            } else if let soft = soften(out, scale: scale) {
+                candidate = soft
+            } else {
+                continue
+            }
+            let r = fit(candidate, cap: mode.sizeCap)
+            smallest = min(smallest, r.smallest)
+            if let f = r.best {
+                foundOpt = f
+                if scale < 1.0 { softNote = "・細かすぎるので少しぼかしました" }
+                break
+            }
+        }
+        if foundOpt == nil && smallest == Int.max { throw PrintImageError.encodeFailed }
+        guard let found = foundOpt else { throw PrintImageError.tooLarge(smallest) }
+        let orient = landscape ? "横長の写真を右に90度回して" : "縦長の写真をそのまま"
+        let note = "元 \(w)×\(h) → \(cw)×\(ch) に切り取り → \(orient) \(W)×\(H) / JPEG \(found.0.count) バイト(画質 \(String(format: "%.2f", found.1))\(softNote))"
+        return PreparedImage(jpeg: found.0, width: W, height: H, quality: found.1, note: note)
+    }
+
+    /// 上限(バイト)に収まる、いちばん高い画質を探す。収まるものがなければ best は nil
+    static func fit(_ img: CGImage, cap: Int) -> (best: (Data, Double)?, smallest: Int) {
         var smallest = Int.max
         var q = 0.95
         var lastFail = 1.0
+        var hit: (Data, Double)?
         while q >= 0.10 {
-            if let d = encodeBaseline420(out, quality: q) {
+            if let d = encodeBaseline420(img, quality: q) {
                 smallest = min(smallest, d.count)
-                if d.count <= mode.sizeCap { best = (d, q); break }
+                if d.count <= cap { hit = (d, q); break }
             }
             lastFail = q
             q -= 0.05
         }
-        if best == nil && smallest == Int.max { throw PrintImageError.encodeFailed }
-        guard var found = best else { throw PrintImageError.tooLarge(smallest) }
+        guard var found = hit else { return (nil, smallest) }
         // 見つかった画質と、その1段上の間を細かく調べる
         if found.1 < 0.95 {
             var qq = found.1 + 0.04
             while qq > found.1 && qq < lastFail + 0.001 {
-                if let d = encodeBaseline420(out, quality: qq), d.count <= mode.sizeCap {
+                if let d = encodeBaseline420(img, quality: qq), d.count <= cap {
                     found = (d, qq)
                     break
                 }
                 qq -= 0.01
             }
         }
-        let orient = landscape ? "横長の写真を右に90度回して" : "縦長の写真をそのまま"
-        let note = "元 \(w)×\(h) → \(cw)×\(ch) に切り取り → \(orient) \(W)×\(H) / JPEG \(found.0.count) バイト(画質 \(String(format: "%.2f", found.1)))"
-        return PreparedImage(jpeg: found.0, width: W, height: H, quality: found.1, note: note)
+        return (found, smallest)
+    }
+
+    /// 画像を scale 倍に縮めてから元の大きさに戻す(細かい模様をぼかして、JPEG を小さくしやすくする)
+    static func soften(_ img: CGImage, scale: Double) -> CGImage? {
+        let w = img.width
+        let h = img.height
+        let sw = max(Int(Double(w) * scale), 8)
+        let sh = max(Int(Double(h) * scale), 8)
+        guard let c1 = CGContext(data: nil, width: sw, height: sh, bitsPerComponent: 8, bytesPerRow: 0,
+                                 space: srgb, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
+        c1.interpolationQuality = .high
+        c1.draw(img, in: CGRect(x: 0, y: 0, width: sw, height: sh))
+        guard let small = c1.makeImage(),
+              let c2 = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
+                                 space: srgb, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
+        c2.interpolationQuality = .high
+        c2.draw(small, in: CGRect(x: 0, y: 0, width: w, height: h))
+        return c2.makeImage()
     }
 
     /// 標準(ベースライン)・4:2:0・余計な情報なし、の JPEG にする。条件に合わなければ nil

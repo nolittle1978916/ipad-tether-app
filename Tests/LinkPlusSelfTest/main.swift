@@ -440,10 +440,9 @@ for (name, cell, smooth) in [("やわらかい細かい模様(葉っぱ程度)",
     for mode in [PrintMode.simple, PrintMode.design] {
         do {
             let p = try PrintImage.prepare(source: src, mode: mode)
-            check(p.jpeg.count <= mode.sizeCap, "\(name)(元 \(src.count / 1000) KB)→ \(mode.label): \(p.jpeg.count) バイト、画質 \(String(format: "%.2f", p.quality)) で上限以内")
+            check(p.jpeg.count <= mode.sizeCap, "\(name)(元 \(src.count / 1000) KB)→ \(mode.label): \(p.jpeg.count) バイト、画質 \(String(format: "%.2f", p.quality)) で上限以内 [\(p.note.hasSuffix("ぼかしました)") ? "ぼかした" : "そのまま")]")
         } catch PrintImageError.tooLarge(let n) {
-            // 収まらないときは、断る(上限を超えた画像を送らない)。最悪のノイズ以外では、これは不合格にする
-            check(cell == 1, "\(name)→ \(mode.label): 上限に収まらず断った(最小 \(n) バイト)")
+            check(false, "\(name)→ \(mode.label): ぼかしても上限に収まらなかった(最小 \(n) バイト)")
         } catch {
             check(false, "\(name)→ \(mode.label): 失敗 \(error)")
         }
