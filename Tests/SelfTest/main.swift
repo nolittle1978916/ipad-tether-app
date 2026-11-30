@@ -52,7 +52,9 @@ check(allLogs.contains("X-H2 (fake)"), "カメラのモデル名を読み取れ�
 check(allLogs.contains("0xD173"), "ライブビューの手がかり(0xD173)を見つけられた")
 check(allLogs.contains("接続番号 7"), "接続番号を読み取れた")
 check(allLogs.contains("OpenSession の返事: 0x2001"), "OpenSession が成功した")
-check(allLogs.contains("設定項目 0xD212 の値"), "「設定が変わった」通知のあと、その項目の値を読めた")
+check(allLogs.contains("1回目の挨拶は失敗しました"), "1回目の挨拶が無視されても、つなぎ直せた")
+check(allLogs.contains("挨拶の書き方: 富士式"), "富士式の挨拶で話しかけた")
+check(allLogs.contains("【カメラの変化(0xD212)】1件: 0xD21C=0x2"), "カメラの「変わったこと」の一覧(0xD212)を読めた")
 
 if failures.isEmpty {
     print("SELFTEST OK")

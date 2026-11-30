@@ -231,6 +231,21 @@ enum PTPIPCodec {
         return packet(.initCommandRequest, w.bytes)
     }
 
+    /// 富士フイルム式の最初の挨拶(libfuji などの公開資料にもとづく)。
+    /// 標準の「GUID、名前、版」の並びではなく、「版、GUID、名前(54バイト固定)」で、全体は82バイト。
+    static let fujiProtocolVersion: UInt32 = 0x8F53_E4F2
+    static let fujiGuid: [UInt8] = [0xAD, 0xA5, 0x48, 0x5D, 0x87, 0xB2, 0x7F, 0x0B,
+                                    0xD3, 0xD5, 0xDE, 0xD0, 0x00, 0x00, 0x00, 0x00]
+    static func fujiInitCommandRequest(name: String) -> Data {
+        var w = ByteWriter()
+        w.u32(fujiProtocolVersion)
+        w.raw(fujiGuid)
+        var nameBytes = Array(utf16Z(name).prefix(52))
+        while nameBytes.count < 54 { nameBytes.append(0) }
+        w.raw(nameBytes)
+        return packet(.initCommandRequest, w.bytes)
+    }
+
     static func initEventRequest(connectionNumber: UInt32) -> Data {
         var w = ByteWriter()
         w.u32(connectionNumber)

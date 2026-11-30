@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""動作確認用の「にせのカメラ」。PTP/IP の標準の形で答える(本物のカメラではありません)。
+"""動作確認用の「にせのカメラ」(本物のカメラではありません)。富士フイルム式の挨拶で答える。
+
+- 1回目の接続は、挨拶を読んだあと、何も返さずに閉じる(本物のカメラが最初は返事をしなかったことの再現と、つなぎ直しの確認)。
+- 2回目からは、「版(0x8F53E4F2)、GUID、名前(54バイト)」で全体82バイトの挨拶だけを受け付ける。標準の書き方は無視して閉じる。
+- OpenSession は、番号(トランザクション)が 1 のときだけ成功にする。
 
 このにせカメラは、私(作った側)の理解どおりに答えるだけなので、確かめられるのは
 「アプリの読み書きの部品にまちがいがないか」まで。本物の X-H2 が同じように答える保証ではない。
@@ -57,6 +61,8 @@ class State:
         self.lock = threading.Lock()
         self.shot_delay = shot_delay
         self.shot_scheduled = False
+        self.connections = 0
+        self.changes_sent = False
 
 
 def recv_exact(sock, n):
@@ -101,25 +107,27 @@ def schedule_shot(state):
             except OSError:
                 pass
 
-    def prop_changed():
-        time.sleep(1.5)
-        with state.lock:
-            socks = list(state.event_socks)
-        for s in socks:
-            try:
-                s.sendall(pkt(8, u16(0x4006) + u32(0) + u32(0xD212) + u32(0) + u32(0)))
-            except OSError:
-                pass
     threading.Thread(target=shoot, daemon=True).start()
-    threading.Thread(target=prop_changed, daemon=True).start()
 
 
 def handle(sock, state):
     try:
         typ, payload = read_packet(sock)
+        with state.lock:
+            state.connections += 1
+            nth = state.connections
         if typ == 1:  # Init_Command_Request
-            guid = payload[:16]
-            sock.sendall(pkt(2, u32(7) + guid + 'FakeX-H2'.encode('utf-16-le') + b'\x00\x00' + u32(0x00010000)))
+            if nth == 1:
+                time.sleep(1.0)
+                sock.close()
+                return
+            version = struct.unpack('<I', payload[:4])[0] if len(payload) >= 4 else 0
+            if len(payload) + 8 != 82 or version != 0x8F53E4F2:
+                time.sleep(1.0)
+                sock.close()
+                return
+            guid = payload[4:20]
+            sock.sendall(pkt(2, u32(7) + guid + 'FakeX-H2'.encode('utf-16-le') + b'\x00\x00'))
             while True:
                 typ, payload = read_packet(sock)
                 if typ != 6:
@@ -128,11 +136,26 @@ def handle(sock, state):
                 params = [struct.unpack('<I', payload[10 + 4 * i:14 + 4 * i])[0] for i in range((len(payload) - 10) // 4)]
                 code = 0x2001
                 if op == 0x1002:
-                    schedule_shot(state)
+                    if tid != 1:
+                        code = 0x2005
+                    else:
+                        schedule_shot(state)
                 elif op == 0x1001:
                     send_data_phase(sock, tid, device_info())
                 elif op == 0x1015:
-                    send_data_phase(sock, tid, u16(0x0002))
+                    if params and params[0] == 0xD212:
+                        with state.lock:
+                            sent = state.changes_sent
+                            ready = state.shot_scheduled
+                            if ready and not sent:
+                                state.changes_sent = True
+                        if ready and not sent:
+                            # 1件: 項目 0xD21C が 0x2 に変わった
+                            send_data_phase(sock, tid, u16(1) + u16(0xD21C) + u32(2))
+                        else:
+                            send_data_phase(sock, tid, u16(0))
+                    else:
+                        send_data_phase(sock, tid, u16(0x0002))
                 elif op == 0x1004:
                     send_data_phase(sock, tid, arr32([0x00010001]))
                 elif op == 0x1007:

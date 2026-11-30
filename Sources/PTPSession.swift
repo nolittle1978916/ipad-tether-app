@@ -134,7 +134,9 @@ final class PTPSession: @unchecked Sendable {
         var port: UInt16 = 15740
         var guid: [UInt8]
         var friendlyName: String = "iPad mini"
-        var pollSeconds: Double = 3.0
+        var pollSeconds: Double = 2.0
+        /// true: 富士式の挨拶・セッション番号1から・通知用の入口は使わない(libfuji の無線テザーの手順)。
+        var fujiStyle: Bool = true
     }
 
     private enum LoopItem: Sendable {
@@ -219,8 +221,13 @@ final class PTPSession: @unchecked Sendable {
 
     // MARK: - 1つの「命令と返事」
 
-    private func transact(_ link: PTPLink, op: UInt16, params: [UInt32] = [], timeout: TimeInterval = 10, tid0: Bool = false) async throws -> PTPResult {
-        let id: UInt32 = tid0 ? 0 : nextTid()
+    private func setTid(_ v: UInt32) {
+        lock.lock(); tid = v; lock.unlock()
+    }
+
+    private func transact(_ link: PTPLink, op: UInt16, params: [UInt32] = [], timeout: TimeInterval = 10, fixedTid: UInt32? = nil) async throws -> PTPResult {
+        let id: UInt32
+        if let f = fixedTid { setTid(f); id = f } else { id = nextTid() }
         try await link.send(PTPIPCodec.cmdRequest(op: op, tid: id, params: params))
         var data: [UInt8] = []
         var expected: UInt64 = 0
@@ -266,47 +273,76 @@ final class PTPSession: @unchecked Sendable {
             closeAllLinks()
         }
         do {
-            // 1. 会話用の入口
-            log("会話用の入口 \(host):\(port) につなぎます")
-            let cmd = PTPLink(label: "会話用の入口", host: host, port: port, queue: queue)
-            register(cmd)
-            try await cmd.start(timeout: 8)
-            log("★ つながりました")
-            try await cmd.send(PTPIPCodec.initCommandRequest(guid: config.guid, name: config.friendlyName))
-            let ack = try await cmd.nextPacket(timeout: 8)
-            guard let ackType = PTPIPType(rawValue: ack.type) else {
-                throw PTPError.protocolError("知らない種類の返事(\(ack.type))")
+            // 1. 会話用の入口(挨拶がうまくいかないときは、つなぎ直して最大3回まで)
+            var cmdLink: PTPLink?
+            var connectedWithFuji = config.fujiStyle
+            var ackInfo: (connection: UInt32, name: String)?
+            var lastError: Error = PTPError.protocolError("挨拶ができませんでした")
+            let styles: [Bool] = config.fujiStyle ? [true, true, false] : [false]
+            for (index, fuji) in styles.enumerated() {
+                if isStopped { throw PTPError.closed("止めました") }
+                log("会話用の入口 \(host):\(port) につなぎます(\(index + 1)回目、挨拶の書き方: " + (fuji ? "富士式" : "標準") + ")")
+                let link = PTPLink(label: "会話用の入口", host: host, port: port, queue: queue)
+                register(link)
+                do {
+                    try await link.start(timeout: 8)
+                    log("★ つながりました")
+                    let hello = fuji ? PTPIPCodec.fujiInitCommandRequest(name: config.friendlyName)
+                                     : PTPIPCodec.initCommandRequest(guid: config.guid, name: config.friendlyName)
+                    log("送った挨拶(\(hello.count)バイト): " + PTPNames.hexBytes([UInt8](hello), limit: 40))
+                    try await link.send(hello)
+                    let ack = try await link.nextPacket(timeout: 6)
+                    guard let ackType = PTPIPType(rawValue: ack.type) else {
+                        throw PTPError.protocolError("知らない種類の返事(\(ack.type)): " + PTPNames.hexBytes(ack.payload))
+                    }
+                    if ackType == .initFail {
+                        throw PTPError.protocolError("カメラに断られました(Init_Fail): " + PTPNames.hexBytes(ack.payload))
+                    }
+                    guard ackType == .initCommandAck else {
+                        throw PTPError.protocolError("最初の返事が想定と違います(種類 \(ack.type)): " + PTPNames.hexBytes(ack.payload))
+                    }
+                    log("カメラの返事(\(ack.payload.count + 8)バイト): " + PTPNames.hexBytes(ack.payload, limit: 40))
+                    ackInfo = try PTPIPCodec.parseInitCommandAck(ack.payload)
+                    cmdLink = link
+                    connectedWithFuji = fuji
+                    break
+                } catch {
+                    lastError = error
+                    log("\(index + 1)回目の挨拶は失敗しました: \(error)")
+                    link.cancel()
+                    if index + 1 < styles.count {
+                        try await Task.sleep(nanoseconds: 700_000_000)
+                    }
+                }
             }
-            if ackType == .initFail {
-                throw PTPError.protocolError("カメラに断られました(Init_Fail): " + PTPNames.hexBytes(ack.payload))
-            }
-            guard ackType == .initCommandAck else {
-                throw PTPError.protocolError("最初の返事が想定と違います(種類 \(ack.type)): " + PTPNames.hexBytes(ack.payload))
-            }
-            let a = try PTPIPCodec.parseInitCommandAck(ack.payload)
+            guard let cmd = cmdLink, let a = ackInfo else { throw lastError }
             log("★★ カメラが受け入れました。接続番号 \(a.connection)、カメラの名前「\(a.name)」")
 
-            // 2. 通知用の入口
+            // 2. 通知用の入口(富士式では使いません。標準の書き方のときだけ)
             var evLink: PTPLink?
-            do {
-                let ev = PTPLink(label: "通知用の入口", host: host, port: port, queue: queue)
-                register(ev)
-                try await ev.start(timeout: 8)
-                try await ev.send(PTPIPCodec.initEventRequest(connectionNumber: a.connection))
-                let eack = try await ev.nextPacket(timeout: 8)
-                if PTPIPType(rawValue: eack.type) == .initEventAck {
-                    log("★ 通知用の入口もつながりました")
-                    evLink = ev
-                } else {
-                    log("通知用の入口の返事が想定と違います(種類 \(eack.type))。通知なしで続けます: " + PTPNames.hexBytes(eack.payload))
-                    ev.cancel()
+            if !connectedWithFuji {
+                do {
+                    let ev = PTPLink(label: "通知用の入口", host: host, port: port, queue: queue)
+                    register(ev)
+                    try await ev.start(timeout: 8)
+                    try await ev.send(PTPIPCodec.initEventRequest(connectionNumber: a.connection))
+                    let eack = try await ev.nextPacket(timeout: 8)
+                    if PTPIPType(rawValue: eack.type) == .initEventAck {
+                        log("★ 通知用の入口もつながりました")
+                        evLink = ev
+                    } else {
+                        log("通知用の入口の返事が想定と違います(種類 \(eack.type))。通知なしで続けます: " + PTPNames.hexBytes(eack.payload))
+                        ev.cancel()
+                    }
+                } catch {
+                    log("通知用の入口は使えませんでした(\(error))。通知なしで続けます")
                 }
-            } catch {
-                log("通知用の入口は使えませんでした(\(error))。通知なしで続けます")
             }
 
             // 3. セッションを開く
-            let open = try await transact(cmd, op: 0x1002, params: [1], tid0: true)
+            // 富士のカメラは、OpenSession の番号を 0 ではなく 1 から始める。また、挨拶のあと少し待つ必要がある(libfuji の記述)
+            if connectedWithFuji { try await Task.sleep(nanoseconds: 100_000_000) }
+            let open = try await transact(cmd, op: 0x1002, params: [1], fixedTid: connectedWithFuji ? 1 : 0)
             log("OpenSession の返事: \(codeText(open))")
             if open.code != 0x2001 && open.code != 0x201E {
                 throw PTPError.protocolError("セッションを開けませんでした")
@@ -401,6 +437,10 @@ final class PTPSession: @unchecked Sendable {
             }
 
             var shots = 0
+            // 富士式: 設定項目 0xD212 は「変わったこと」の一覧(読むだけ)。半押しなどの合図が出るかを調べる
+            var fujiEventsOn = connectedWithFuji
+            var fujiEventFails = 0
+            var fujiEventLogs = 0
             for await item in items {
                 if isStopped || Task.isCancelled { break }
                 switch item {
@@ -420,6 +460,24 @@ final class PTPSession: @unchecked Sendable {
                         }
                     }
                 case .tick:
+                    if fujiEventsOn {
+                        if let r = try? await transact(cmd, op: 0x1015, params: [0xD212], timeout: 5) {
+                            if r.code == 0x2001 {
+                                let text = PTPSession.fujiEventsText(r.data)
+                                if !text.isEmpty, fujiEventLogs < 120 {
+                                    fujiEventLogs += 1
+                                    log("【カメラの変化(0xD212)】" + text)
+                                }
+                            } else {
+                                fujiEventFails += 1
+                                if fujiEventFails == 1 { log("設定項目 0xD212 の返事: \(codeText(r))") }
+                                if fujiEventFails >= 3 { fujiEventsOn = false; log("0xD212 の読み取りは、やめます") }
+                            }
+                        } else {
+                            fujiEventFails += 1
+                            if fujiEventFails >= 3 { fujiEventsOn = false; log("0xD212 の読み取りは、やめます(返事がありません)") }
+                        }
+                    }
                     guard pollOK else { continue }
                     do {
                         let h = try await transact(cmd, op: 0x1007, params: [0xFFFF_FFFF, 0, 0])
@@ -448,6 +506,24 @@ final class PTPSession: @unchecked Sendable {
                 log("✖ 途中で止まりました: \(error)")
             }
         }
+    }
+
+    /// 富士の「変わったこと」の一覧(最初の2バイトが件数、そのあとは「項目2バイト+値4バイト」の繰り返し)を読みやすくする。
+    /// 件数が0なら空の文字列を返す。
+    static func fujiEventsText(_ d: [UInt8]) -> String {
+        guard d.count >= 2 else { return d.isEmpty ? "" : PTPNames.hexBytes(d) }
+        let n = Int(d[0]) | (Int(d[1]) << 8)
+        if n == 0 { return "" }
+        var out: [String] = []
+        var i = 2
+        for _ in 0..<n {
+            guard i + 6 <= d.count else { break }
+            let code = UInt16(d[i]) | (UInt16(d[i + 1]) << 8)
+            let v = UInt32(d[i + 2]) | (UInt32(d[i + 3]) << 8) | (UInt32(d[i + 4]) << 16) | (UInt32(d[i + 5]) << 24)
+            out.append(String(format: "0x%04X=0x%X", code, v))
+            i += 6
+        }
+        return "\(n)件: " + out.joined(separator: " ")
     }
 
     /// 写真1枚の情報を読み、JPEG なら受け取る。受け取れたら 1、そうでなければ 0 を返す。
