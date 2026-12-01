@@ -14,6 +14,8 @@ final class Test10Lab: ObservableObject, @unchecked Sendable {
     @Published var lastPhotoData: Data?
     @Published var receivedCount = 0
     @Published var summary = ""
+    /// 最後に押した印のボタンと時刻(押せたことが画面で分かるように)
+    @Published var lastMark = ""
 
     private var keeper: CameraKeeper?
     private var handshake: TetherHandshake?
@@ -43,12 +45,18 @@ final class Test10Lab: ObservableObject, @unchecked Sendable {
     func note(_ text: String) {
         let f = DateFormatter()
         f.dateFormat = "HH:mm:ss"
-        add("[\(f.string(from: Date()))] " + text)
+        let t = f.string(from: Date())
+        add("[\(t)] " + text)
+        if text.hasPrefix("★") || text.hasPrefix("「") {
+            let shown = text.replacingOccurrences(of: "★ NOLIさん: ", with: "")
+            DispatchQueue.main.async { [weak self] in self?.lastMark = "押しました(\(t)):\(shown)" }
+        }
     }
 
     func start() {
         guard !isRunning else { return }
         lines = []
+        lastMark = ""
         image = nil
         imageNote = ""
         receivedCount = 0
@@ -284,6 +292,13 @@ struct Test11View: View {
             Button("止める(何も言わずに切る)") { lab.stop(graceful: false) }
                 .buttonStyle(.bordered)
                 .disabled(!lab.isRunning)
+            if !lab.lastMark.isEmpty {
+                Text(lab.lastMark)
+                    .font(.title3.bold())
+                    .foregroundStyle(.black)
+                    .padding(12)
+                    .background(RoundedRectangle(cornerRadius: 10).fill(Color.yellow))
+            }
 
             Divider()
             Text("記録(新しいものが下。画面には最後の300行だけ出します。「記録をコピー」では全部コピーします)").font(.footnote)
