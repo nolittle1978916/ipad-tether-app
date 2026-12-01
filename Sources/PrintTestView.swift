@@ -12,7 +12,7 @@ struct PrintTestView: View {
     @State private var showPrintButton = false
     @State private var showPrintConfirm = false
     @State private var usePreamble = false
-    @State private var correctionIndex = 0
+    @State private var correctionIndex = PrintCorrection.official.rawValue
 
     private var currentMode: PrintMode { printModeIndex == 0 ? .simple : .design }
     private var currentCorrection: PrintCorrection { PrintCorrection(rawValue: correctionIndex) ?? .none }
@@ -96,14 +96,11 @@ struct PrintTestView: View {
                 }
             }
             .pickerStyle(.menu)
-            if currentCorrection == .sheet {
-                Text("同じ写真を4つ、すき間なしで並べた絵を1枚のフィルムに印刷します(文字や枠は入りません)。写真が正しい向きに見えるようにフィルムを持ったとき、左上=補正なし、右上=弱、左下=中、右下=強です。1枚で4つを見比べられます。「写真アプリから」で、色の分かりやすい写真(空・緑・肌の色が入ったもの)を選ぶのがおすすめです。")
-                    .font(.footnote)
-            } else if currentCorrection == .none {
-                Text("今までと同じ(補正をかけません)。")
+            if currentCorrection == .none {
+                Text("今までと同じです(補正をかけません)。純正の印刷より、暗く青紫っぽく出ます。")
                     .font(.footnote)
             } else {
-                Text("明るい所をやわらげ、色を少し濃くし、赤紫がかりを少し打ち消します。弱・中・強は、その強さの違いです。")
+                Text("公式アプリが送る画像の色の変え方を、色の表の印刷から測って真似ます。暗い所は持ち上げ、明るい灰色は少し下げ、全体に緑〜シアンよりの色にします。公式アプリで印刷した同じ写真と、見比べてください。")
                     .font(.footnote)
             }
         }

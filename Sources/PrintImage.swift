@@ -6,7 +6,7 @@ import CoreText
 // Link+ に送る画像をつくる。公式アプリの送信画像(記録)と比べて分かった作り方:
 //   元の写真を「右に90度回し」、4:3 に中央で切り取り、600×800(シンプル)または 600×1600(Design Print)に拡大縮小する。
 //   JPEG は 4:2:0。記録の大きさは、シンプル 58,033 バイト / Design Print 110,803 バイト。
-// 色の補正は、既定ではしない(テスト12で、補正なし・弱・中・強を印刷して見比べる。PrintColor.swift)。
+// 色の補正は、関数の既定では「なし」。純正ふうの補正(correction: .official)は、公式アプリの色の変え方を測った表(OfficialLook.swift)を当てる。
 
 enum PrintMode {
     case simple
@@ -82,21 +82,7 @@ enum PrintImage {
 
     static func prepare(source: Data, mode: PrintMode, correction: PrintCorrection = .none) throws -> PreparedImage {
         guard let img = decode(source, maxPixel: 2400) else { throw PrintImageError.unreadable }
-        if correction == .sheet { return try prepareSheet(image: img, mode: mode) }
         return try prepare(image: img, mode: mode, correction: correction)
-    }
-
-    /// 同じ写真を、補正なし・弱・中・強の4つ並べた1枚(見比べシート)にして、印刷用の画像にする
-    static func prepareSheet(source: Data, mode: PrintMode) throws -> PreparedImage {
-        guard let img = decode(source, maxPixel: 2400) else { throw PrintImageError.unreadable }
-        return try prepareSheet(image: img, mode: mode)
-    }
-
-    static func prepareSheet(image: CGImage, mode: PrintMode) throws -> PreparedImage {
-        guard let sheet = PrintColor.makeCompareSheet(from: image) else { throw PrintImageError.drawFailed }
-        var p = try prepare(image: sheet, mode: mode, correction: .none)
-        p.note = "見比べシート(左上=補正なし・右上=弱・左下=中・右下=強。写真が正しい向きに見えるよう、フィルムを横向き=厚い余白が右にして見たときの並び。文字・枠なし)。" + p.note
-        return p
     }
 
     static func prepare(image img: CGImage, mode: PrintMode, correction: PrintCorrection) throws -> PreparedImage {
@@ -139,7 +125,7 @@ enum PrintImage {
             ctx.draw(cropped, in: CGRect(x: 0, y: 0, width: W, height: H))
         }
         // 色の補正(補正なしのときは何もしない)
-        PrintColor.apply(correction.params, ctx: ctx)
+        PrintColor.apply(correction, ctx: ctx)
         guard let out = ctx.makeImage() else { throw PrintImageError.drawFailed }
 
         // 上限に収まる、いちばん高い画質を探す(4:2:0 の標準 JPEG になるものだけ)。
@@ -167,7 +153,7 @@ enum PrintImage {
         if foundOpt == nil && smallest == Int.max { throw PrintImageError.encodeFailed }
         guard let found = foundOpt else { throw PrintImageError.tooLarge(smallest) }
         let orient = landscape ? "横長の写真を右に90度回して" : "縦長の写真をそのまま"
-        let colorNote = correction == .none || correction == .sheet ? "" : "・色の補正「\(correction.label)」"
+        let colorNote = correction == .none ? "" : "・色の補正「\(correction.label)」"
         let note = "元 \(w)×\(h) → \(cw)×\(ch) に切り取り → \(orient) \(W)×\(H) / JPEG \(found.0.count) バイト(画質 \(String(format: "%.2f", found.1))\(softNote)\(colorNote))"
         return PreparedImage(jpeg: found.0, width: W, height: H, quality: found.1, note: note)
     }
