@@ -10,7 +10,7 @@ targets:
     info:
       path: Info.plist
       properties:
-        CFBundleDisplayName: 練習用アプリ
+        CFBundleDisplayName: テザープリント
         UILaunchScreen: {}
         UISupportedInterfaceOrientations~ipad:
           - UIInterfaceOrientationPortrait

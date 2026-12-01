@@ -97,7 +97,7 @@ struct ContentView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                Text("練習用アプリ").font(.largeTitle).bold()
+                Text("テザープリント(練習版)").font(.largeTitle).bold()
 
                 Test11View(lab: lab11)
 
