@@ -582,6 +582,12 @@ final class PTPSession: @unchecked Sendable {
             var pollNotOK = 0
             var closing = false
             var powerOff = false
+            // 調べもの(0.20.5): 写真を受け取ったあと、電源を切ってもカメラが落ちない件。
+            // 30秒ごとに「定期確認がどう返っているか」を1行にまとめて記録する
+            var beatStart = Date()
+            var beatD212 = 0, beatD212Slow = 0, beatPoll = 0, beatPollSlow = 0
+            var beatMaxD212 = 0.0, beatMaxPoll = 0.0
+            var beatHandles = 0
             for await item in items {
                 if isStopped || Task.isCancelled { break }
                 switch item {
@@ -601,8 +607,20 @@ final class PTPSession: @unchecked Sendable {
                         }
                     }
                 case .tick:
+                    if Date().timeIntervalSince(beatStart) >= 30 {
+                        log(String(format: "【定期確認のまとめ 30秒】0xD212 %d 回(1秒以上 %d 回、最長 %.1f 秒)、写真の一覧 %d 回(1秒以上 %d 回、最長 %.1f 秒)、カメラ内の数 %d",
+                                   beatD212, beatD212Slow, beatMaxD212, beatPoll, beatPollSlow, beatMaxPoll, beatHandles))
+                        beatStart = Date()
+                        beatD212 = 0; beatD212Slow = 0; beatPoll = 0; beatPollSlow = 0
+                        beatMaxD212 = 0; beatMaxPoll = 0
+                    }
                     if fujiEventsOn {
-                        if let r = try? await transact(cmd, op: 0x1015, params: [0xD212], timeout: 5) {
+                        let t0 = Date()
+                        let rr = try? await transact(cmd, op: 0x1015, params: [0xD212], timeout: 5)
+                        let dt = Date().timeIntervalSince(t0)
+                        beatD212 += 1; beatMaxD212 = max(beatMaxD212, dt)
+                        if dt >= 1.0 { beatD212Slow += 1 }
+                        if let r = rr {
                             if r.code == 0x2001 {
                                 let text = PTPSession.fujiEventsText(r.data)
                                 if !text.isEmpty, fujiEventLogs < config.maxFujiChangeLogs {
@@ -627,6 +645,8 @@ final class PTPSession: @unchecked Sendable {
                         let t0 = Date()
                         let h = try await transact(cmd, op: 0x1007, params: [0xFFFF_FFFF, 0, 0], timeout: config.pollTimeout)
                         let dt = Date().timeIntervalSince(t0)
+                        beatPoll += 1; beatMaxPoll = max(beatMaxPoll, dt)
+                        if dt >= 1.0 { beatPollSlow += 1 }
                         if config.tracePolls, h.code != 0x2001 || dt >= 1.0 {
                             log(String(format: "【定期確認】返事 %@、かかった時間 %.1f 秒", codeText(h), dt))
                         }
@@ -640,6 +660,7 @@ final class PTPSession: @unchecked Sendable {
                         if h.code == 0x2001 {
                             var r = ByteReader(h.data)
                             let all = try r.u32Array()
+                            beatHandles = all.count
                             let fresh = all.filter { !known.contains($0) }.sorted()
                             for handle in fresh {
                                 log("定期確認で、新しい写真を見つけました(番号 \(handle))")

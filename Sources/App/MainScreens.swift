@@ -53,27 +53,25 @@ struct RootContent: View {
             .navigationTitle("テザープリント")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                // iPadOS 26 では、絵と文字のボタンは絵だけになる(0.20.3 の実機で確認)。文字だけにして、何のボタンか読めるようにする
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     if camera.isOn {
                         Button(role: .destructive) {
                             confirmDisconnect = true
                         } label: {
-                            Label("接続を切る", systemImage: "wifi.slash")
-                                .labelStyle(.titleAndIcon)
+                            Text("接続を切る")
                         }
                     } else {
                         Button {
                             camera.start()
                         } label: {
-                            Label("カメラとつなぐ", systemImage: "wifi")
-                                .labelStyle(.titleAndIcon)
+                            Text("カメラとつなぐ")
                         }
                     }
                     Button {
                         model.showSettings = true
                     } label: {
-                        Label("設定", systemImage: "gearshape")
-                                .labelStyle(.titleAndIcon)
+                        Text("設定")
                     }
                 }
             }
