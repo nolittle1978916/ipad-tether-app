@@ -74,7 +74,7 @@ final class CameraService: ObservableObject, @unchecked Sendable {
     func start() {
         guard !isOn else { return }
         isOn = true
-        note("カメラ係を始めます(版 \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"))")
+        note("カメラ係を始めます(版 \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?")(\(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?")))")
         Task { @MainActor in ScreenAwake.hold("camera") }
         checkIP()
         ipTimer?.invalidate()

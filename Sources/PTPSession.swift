@@ -592,6 +592,8 @@ final class PTPSession: @unchecked Sendable {
             var beatMaxD212 = 0.0, beatMaxPoll = 0.0
             var beatHandles = 0
             var listSkipNoted = false
+            // 変化の知らせのあと、何回続けて一覧を読むか(写真がカードに書き終わるのが遅いときでも取りこぼさないように)
+            var listBurst = 0
             for await item in items {
                 if isStopped || Task.isCancelled { break }
                 switch item {
@@ -647,13 +649,15 @@ final class PTPSession: @unchecked Sendable {
                         }
                     }
                     guard pollOK, !powerOff else { break }
-                    if config.listOnlyOnChange && fujiEventsOn && !fujiChanged {
+                    if fujiChanged { listBurst = 5 }
+                    if config.listOnlyOnChange && fujiEventsOn && listBurst <= 0 {
                         if !listSkipNoted {
                             listSkipNoted = true
                             log("【試し】写真の一覧は、カメラの変化(0xD212)が出たときだけ読みます")
                         }
                         break
                     }
+                    listBurst -= 1
                     do {
                         let t0 = Date()
                         let h = try await transact(cmd, op: 0x1007, params: [0xFFFF_FFFF, 0, 0], timeout: config.pollTimeout)
