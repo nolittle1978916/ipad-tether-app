@@ -3,6 +3,7 @@ name: Build iPad app (unsigned)
 on:
   workflow_dispatch:
   push:
+    branches-ignore: [intel-shots, screens-out, screens-out-intel]
 
 permissions:
   contents: write
