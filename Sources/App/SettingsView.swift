@@ -53,7 +53,7 @@ struct SettingsView: View {
                     }
                     CopyButton("カメラの記録をコピー") { camera.copyLog() }
                     CopyButton("印刷の記録をコピー") { model.printer.copyLog() }
-                    Text("カメラの電源を切ったときの自動の対応は、テスト11の結果を見て作ります。いまは、電源を切る前に「接続を切る」を押してください。")
+                    Text("カメラの電源スイッチを切ると、アプリが気づいて自分から会話を終えます(カメラの電源はすぐ落ちます)。20秒たつと、また自動でカメラを探します。")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
 

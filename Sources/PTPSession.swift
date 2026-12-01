@@ -161,6 +161,9 @@ final class PTPSession: @unchecked Sendable {
         var tracePolls: Bool = false
         /// 0xD212(変わったこと)を記録する上限の行数
         var maxFujiChangeLogs: Int = 120
+        /// true: 0xD212 や写真の一覧の読み取りに「使用中(0x2019)」が返ったら、カメラの電源が切られたとみなし、
+        /// 自分から「会話を終えます」(CloseSession)を送って切る(テスト11で、電源スイッチを切った瞬間にこの返事が来ると確かめた)
+        var powerOffOnBusy: Bool = false
     }
 
     private enum LoopItem: Sendable {
@@ -185,6 +188,9 @@ final class PTPSession: @unchecked Sendable {
     var alreadyReceived: @Sendable (String) -> Bool = { _ in false }
     /// 受け取った写真の「ファイル名|撮影日時」を知らせる
     var onReceivedKey: @Sendable (String) -> Void = { _ in }
+    /// 電源オフの合図で終わったか(onFinished のあとに読む)
+    var endedByPowerOff: Bool { lock.lock(); defer { lock.unlock() }; return powerOffSeen }
+    private var powerOffSeen = false
 
     private let queue = DispatchQueue(label: "PTPSession")
     private let lock = NSLock()
@@ -575,6 +581,7 @@ final class PTPSession: @unchecked Sendable {
             var fujiEventLogs = 0
             var pollNotOK = 0
             var closing = false
+            var powerOff = false
             for await item in items {
                 if isStopped || Task.isCancelled { break }
                 switch item {
@@ -602,6 +609,9 @@ final class PTPSession: @unchecked Sendable {
                                     fujiEventLogs += 1
                                     log("【カメラの変化(0xD212)】" + text)
                                 }
+                            } else if r.code == 0x2019 && config.powerOffOnBusy {
+                                log("【電源オフの合図】0xD212 の返事が「使用中(0x2019)」でした。カメラの電源が切られたとみなします")
+                                powerOff = true
                             } else {
                                 fujiEventFails += 1
                                 if fujiEventFails == 1 { log("設定項目 0xD212 の返事: \(codeText(r))") }
@@ -612,7 +622,7 @@ final class PTPSession: @unchecked Sendable {
                             if fujiEventFails >= 3 { fujiEventsOn = false; log("0xD212 の読み取りは、やめます(返事がありません)") }
                         }
                     }
-                    guard pollOK else { continue }
+                    guard pollOK, !powerOff else { break }
                     do {
                         let t0 = Date()
                         let h = try await transact(cmd, op: 0x1007, params: [0xFFFF_FFFF, 0, 0], timeout: config.pollTimeout)
@@ -620,7 +630,10 @@ final class PTPSession: @unchecked Sendable {
                         if config.tracePolls, h.code != 0x2001 || dt >= 1.0 {
                             log(String(format: "【定期確認】返事 %@、かかった時間 %.1f 秒", codeText(h), dt))
                         }
-                        if h.code != 0x2001 {
+                        if h.code == 0x2019 && config.powerOffOnBusy {
+                            log("【電源オフの合図】写真の一覧の返事が「使用中(0x2019)」でした。カメラの電源が切られたとみなします")
+                            powerOff = true
+                        } else if h.code != 0x2001 {
                             pollNotOK += 1
                             if pollNotOK <= 5 && !config.tracePolls { log("定期確認の返事: \(codeText(h))") }
                         }
@@ -643,6 +656,7 @@ final class PTPSession: @unchecked Sendable {
                 case .eventClosed:
                     if !isStopped { log("通知用の接続が閉じました。定期確認だけで続けます") }
                 case .closeRequest:
+                    powerOff = false
                     log("カメラに「会話を終えます」(CloseSession)を送ります")
                     do {
                         let r = try await transact(cmd, op: 0x1003, timeout: 3)
@@ -651,6 +665,17 @@ final class PTPSession: @unchecked Sendable {
                         log("CloseSession の返事がありませんでした(\(error))")
                     }
                     log("接続を閉じます")
+                    closing = true
+                }
+                if powerOff && !closing {
+                    lock.lock(); powerOffSeen = true; lock.unlock()
+                    log("カメラに「会話を終えます」(CloseSession)を送って、こちらから切ります")
+                    do {
+                        let r = try await transact(cmd, op: 0x1003, timeout: 3)
+                        log("CloseSession の返事: \(codeText(r))")
+                    } catch {
+                        log("CloseSession の返事がありませんでした(\(error))")
+                    }
                     closing = true
                 }
                 if closing { break }

@@ -45,6 +45,9 @@ jobs:
           python3 Tests/fake_camera.py --port 25748 --shot-delay 30 --drop-after 4 &
           sleep 1
           ./powerofftest 25748 drop
+          python3 Tests/fake_camera.py --port 25749 --shot-delay 30 --poweroff-after 3 --busy-poweroff &
+          sleep 1
+          ./powerofftest 25749 auto
 
       - name: Self-test of the Link+ print path (fake printer, no film)
         run: |

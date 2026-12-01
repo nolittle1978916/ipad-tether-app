@@ -119,6 +119,8 @@ final class Test10Lab: ObservableObject, @unchecked Sendable {
                     self.phaseText = "カメラと挨拶しています"; self.phaseColor = .yellow
                 case .connected:
                     self.phaseText = "つながっています(撮影できます)"; self.phaseColor = .green; self.connectedSince = Date()
+                case .cameraOff:
+                    self.phaseText = "カメラの電源が切られました"; self.phaseColor = .gray; self.connectedSince = nil
                 case .waitingRetry(let s):
                     self.phaseText = String(format: "切れました。%.0f 秒後につなぎ直します", s); self.phaseColor = .orange; self.connectedSince = nil
                 }

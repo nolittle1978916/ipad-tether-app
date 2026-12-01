@@ -10,6 +10,7 @@ final class CameraService: ObservableObject, @unchecked Sendable {
         case connecting
         case connected
         case retrying(Double)
+        case cameraOff
 
         var text: String {
             switch self {
@@ -18,6 +19,7 @@ final class CameraService: ObservableObject, @unchecked Sendable {
             case .connecting: return "カメラと挨拶しています"
             case .connected: return "カメラとつながっています"
             case .retrying(let s): return String(format: "切れました。%.0f 秒後につなぎ直します", s)
+            case .cameraOff: return "カメラの電源が切れました"
             }
         }
 
@@ -27,6 +29,7 @@ final class CameraService: ObservableObject, @unchecked Sendable {
             case .searching, .connecting: return .yellow
             case .connected: return .green
             case .retrying: return .orange
+            case .cameraOff: return .gray
             }
         }
     }
@@ -72,7 +75,11 @@ final class CameraService: ObservableObject, @unchecked Sendable {
         ipTimer?.invalidate()
         ipTimer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in self?.checkIP() }
 
-        let k = CameraKeeper(options: CameraKeeper.Options(guid: CameraService.guid))
+        var opts = CameraKeeper.Options(guid: CameraService.guid)
+        // テスト11で確かめた電源オフの合図(0xD212 の「使用中」)を見るため、0xD212 も読む
+        opts.readFujiChanges = true
+        opts.powerOffOnBusy = true
+        let k = CameraKeeper(options: opts)
         k.discover = { [weak self] found, gaveUp in
             DispatchQueue.main.async {
                 guard let self = self, self.isOn else { return }
@@ -105,6 +112,7 @@ final class CameraService: ObservableObject, @unchecked Sendable {
                 case .connecting: self.state = .connecting
                 case .connected: self.state = .connected
                 case .waitingRetry(let s): self.state = .retrying(s)
+                case .cameraOff: self.state = .cameraOff
                 }
             }
         }

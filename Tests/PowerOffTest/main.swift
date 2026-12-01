@@ -22,6 +22,14 @@ opts.pollTimeout = 3
 opts.readFujiChanges = true
 opts.tracePolls = true
 opts.noReconnect = true
+if mode == "auto" {
+    // 本番アプリと同じ: 「使用中」を電源オフの合図とみなし、自分から会話を終えて、しばらく休んでから探し直す
+    opts.pollSeconds = 1.0
+    opts.tracePolls = false
+    opts.noReconnect = false
+    opts.powerOffOnBusy = true
+    opts.quietAfterPowerOff = 4
+}
 let keeper = CameraKeeper(options: opts)
 keeper.discover = { found, _ in
     lock.lock(); searches += 1; lock.unlock()
@@ -41,7 +49,25 @@ func check(_ ok: Bool, _ what: String) {
 }
 func logText() -> String { lock.lock(); defer { lock.unlock() }; return logs.joined(separator: "\n") }
 
-if mode == "graceful" {
+if mode == "auto" {
+    var waited = 0.0
+    while waited < 30, !logText().contains("カメラの電源が切られました") { Thread.sleep(forTimeInterval: 0.5); waited += 0.5 }
+    Thread.sleep(forTimeInterval: 2.0)
+    lock.lock(); let n1 = searches; let ph1 = phases; lock.unlock()
+    let all1 = logText()
+    print("---- 確認(電源オフの合図のあと、休んでいる間)----")
+    check(all1.contains("【電源オフの合図】0xD212 の返事が「使用中(0x2019)」"), "0xD212 の「使用中」を電源オフの合図として受け取った")
+    check(all1.contains("カメラに「会話を終えます」(CloseSession)を送って、こちらから切ります"), "自分から会話を終えた")
+    check(all1.contains("CloseSession の返事: 0x2001"), "カメラが CloseSession を受け付けた")
+    check(ph1.contains(.cameraOff), "状態が「カメラの電源が切れました」になった")
+    check(n1 == 1, "休んでいる間は探さない(探した回数: \(n1))")
+    Thread.sleep(forTimeInterval: 5.0)
+    lock.lock(); let n2 = searches; lock.unlock()
+    print("---- 確認(休んだあと)----")
+    check(n2 >= 2, "休んだあと、また探し始めた(探した回数: \(n2))")
+    check(logText().contains("つながりました(2回目)"), "カメラの電源が入っていれば、また自動でつながる")
+    keeper.stop()
+} else if mode == "graceful" {
     // 「電源を切った」ふりのあと、busy が2回ほど記録されるのを待ってから、「会話を終える」を押したことにする
     var waited = 0.0
     while waited < 30, !logText().contains("【定期確認】返事 0x2019") { Thread.sleep(forTimeInterval: 0.5); waited += 0.5 }

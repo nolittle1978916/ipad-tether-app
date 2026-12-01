@@ -90,6 +90,8 @@ class State:
         self.poweroff_after = 0.0
         self.poweroff_at = None
         self.poweroff_change_sent = False
+        # True: 本物の X-H2 と同じく、電源を切ると 0xD212 の読み取りに「使用中(0x2019)」を返す(テスト11の実機の結果、2026-12-01)
+        self.busy_poweroff = False
         self.close_session_received = False
 
 
@@ -290,7 +292,9 @@ def handle(sock, state):
                     time.sleep(0.2)
                     sock.close()
                     return
-                elif op == 0x1007 and powered_off:
+                elif op == 0x1015 and params and params[0] == 0xD212 and powered_off and state.busy_poweroff:
+                    code = 0x2019
+                elif op == 0x1007 and powered_off and not state.busy_poweroff:
                     code = 0x2019
                 elif op == 0x1015 and params and params[0] == 0xD212 and powered_off:
                     with state.lock:
@@ -374,6 +378,7 @@ def main():
     ap.add_argument('--shot-while-down', action='store_true')
     ap.add_argument('--renumber-on-drop', action='store_true')
     ap.add_argument('--poweroff-after', type=float, default=0.0)
+    ap.add_argument('--busy-poweroff', action='store_true')
     args = ap.parse_args()
     state = State(args.shot_delay)
     state.no_getobject = args.no_getobject
@@ -384,6 +389,7 @@ def main():
     state.shot_while_down = args.shot_while_down
     state.renumber_on_drop = args.renumber_on_drop
     state.poweroff_after = args.poweroff_after
+    state.busy_poweroff = args.busy_poweroff
     srv = socket.socket()
     srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     srv.bind(('127.0.0.1', args.port))

@@ -13,6 +13,8 @@ final class CameraKeeper: @unchecked Sendable {
         case connecting
         case connected
         case waitingRetry(seconds: Double)
+        /// カメラの電源が切られた(電源オフの合図)。しばらく待ってから、また探し始める
+        case cameraOff
     }
 
     struct Options {
@@ -27,6 +29,10 @@ final class CameraKeeper: @unchecked Sendable {
         var tracePolls = false
         /// true: 切れても、つなぎ直さない(テスト11で、電源を切ったあとに探し続けないため)
         var noReconnect = false
+        /// true: 「使用中(0x2019)」の返事を電源オフの合図とみなし、自分から会話を終える(本番アプリ)
+        var powerOffOnBusy = false
+        /// 電源オフの合図のあと、探すのを休む秒数(すぐ探すと、カメラが電源を落とせないため。テスト10・11で確かめた)
+        var quietAfterPowerOff: Double = 20
     }
 
     /// 探し始める。見つかったら found(住所, ポート)、あきらめたら gaveUp() を呼んでもらう。
@@ -147,6 +153,7 @@ final class CameraKeeper: @unchecked Sendable {
         cfg.liveProbe = false
         cfg.readFujiChanges = options.readFujiChanges
         cfg.tracePolls = options.tracePolls
+        cfg.powerOffOnBusy = options.powerOffOnBusy
         cfg.maxFujiChangeLogs = 400
         cfg.previousHandles = lastHandles
         cfg.pollTimeout = options.pollTimeout
@@ -180,15 +187,16 @@ final class CameraKeeper: @unchecked Sendable {
                 self.log("つながりました(\(self.connectCount)回目)")
             }
         }
-        s.onFinished = { [weak self] in
+        s.onFinished = { [weak self, weak s] in
             guard let self = self else { return }
-            self.queue.async { self.sessionEnded(gen: gen) }
+            let off = s?.endedByPowerOff ?? false
+            self.queue.async { self.sessionEnded(gen: gen, powerOff: off) }
         }
         session = s
         s.start()
     }
 
-    private func sessionEnded(gen: Int) {
+    private func sessionEnded(gen: Int, powerOff: Bool = false) {
         guard gen == generation else { return }
         session = nil
         guard running else { return }
@@ -201,6 +209,20 @@ final class CameraKeeper: @unchecked Sendable {
             log("会話を始められませんでした")
         }
         connectedAt = nil
+        if powerOff && !options.noReconnect {
+            stopDiscovery()
+            failures = 0
+            setPhase(.cameraOff)
+            log(String(format: "カメラの電源が切られました。%.0f 秒休んでから、また探し始めます(カメラの電源を入れると、自動でつながります)", options.quietAfterPowerOff))
+            let w = DispatchWorkItem { [weak self] in
+                guard let self = self, self.running, gen == self.generation else { return }
+                self.retryWork = nil
+                self.beginSearch()
+            }
+            retryWork = w
+            queue.asyncAfter(deadline: .now() + options.quietAfterPowerOff, execute: w)
+            return
+        }
         if options.noReconnect {
             log("この試しでは、つなぎ直しません")
             running = false
