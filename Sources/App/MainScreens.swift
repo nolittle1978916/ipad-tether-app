@@ -9,8 +9,12 @@ struct RootView: View {
     var body: some View {
         RootContent(model: model, store: model.store, camera: model.camera, printer: model.printer)
             .environmentObject(model)
-            .onAppear { model.startCamera() }
+            .onAppear {
+                if UIShotFlag.on { UIShotFlag.setUp(model); return }
+                model.startCamera()
+            }
             .onChange(of: scenePhase) { _, phase in
+                if UIShotFlag.on { return }
                 switch phase {
                 case .active:
                     model.camera.note("アプリが前に戻りました")

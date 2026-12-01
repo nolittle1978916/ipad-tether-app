@@ -41,6 +41,11 @@ final class CameraService: ObservableObject, @unchecked Sendable {
     @Published private(set) var needsManualIP = false
     @Published private(set) var ipText = ""
 
+    #if DEBUG
+    /// 画面の写し(クラウドの iPad で画面を確かめる)専用: 状態だけを決める
+    func debugSet(state: State, on: Bool) { self.state = state; self.isOn = on }
+    #endif
+
     /// 写真が届いたとき(メインスレッドで呼ぶ)
     var onPhoto: (Data) -> Void = { _ in }
 

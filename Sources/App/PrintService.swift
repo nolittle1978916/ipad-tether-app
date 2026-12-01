@@ -41,6 +41,16 @@ final class PrintService: ObservableObject, @unchecked Sendable {
     @Published private(set) var message = ""
     @Published private(set) var lines: [String] = []
 
+    #if DEBUG
+    /// 画面の写し(クラウドの iPad で画面を確かめる)専用
+    func debugSet(film: Int?, battery: Int?, charging: Bool) {
+        filmLeft = film; batteryPercent = battery; self.charging = charging; infoDate = Date().addingTimeInterval(-120)
+    }
+    func debugPhase(_ p: Phase, running: Bool, current: Int, total: Int, message: String) {
+        phase = p; isRunning = running; self.current = current; self.total = total; self.message = message
+    }
+    #endif
+
     /// 印刷の種類(本番は Design Print。設定の「確認用」でシンプルにできる)
     var mode: PrintMode = .design
     /// 色の補正(今夜のテスト12の結果で決める。決まるまでは補正なし)

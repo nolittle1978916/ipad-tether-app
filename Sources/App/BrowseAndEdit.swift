@@ -61,6 +61,9 @@ struct BrowserView: View {
         .onChange(of: store.photos.count) { _, _ in
             selected = selected.filter { store.photo(id: $0) != nil }
         }
+        .onAppear {
+            if UIShotFlag.on, selected.isEmpty { selected = UIShotFlag.preselect }
+        }
     }
 
     private var pageBar: some View {
