@@ -131,7 +131,7 @@ jobs:
         run: |
           xcrun simctl list devicetypes | grep -i ipad
           xcrun simctl list runtimes
-          DT=$(xcrun simctl list devicetypes -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devicetypes"]; m=[x for x in d if "iPad mini" in x["name"]]; print(m[-1]["identifier"])')
+          DT=com.apple.CoreSimulator.SimDeviceType.iPad-mini-A17-Pro   # NOLI さんの iPad mini 7 と同じ機種
           RT=$(xcrun simctl list runtimes -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["runtimes"]; m=[x for x in d if x["platform"]=="iOS" and x["isAvailable"]]; print(m[-1]["identifier"])')
           echo "device type $DT runtime $RT"
           UDID=$(xcrun simctl create shots "$DT" "$RT")
