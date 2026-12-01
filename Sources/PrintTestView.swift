@@ -138,7 +138,7 @@ struct PrintTestView: View {
                 Button("止める") { printLab.stop() }
                     .buttonStyle(.bordered)
                     .disabled(!printLab.isRunning)
-                Button("記録をコピー") { printLab.copyLog() }
+                CopyButton("記録をコピー") { printLab.copyLog() }
                     .buttonStyle(.bordered)
             }
         }

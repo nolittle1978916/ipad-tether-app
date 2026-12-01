@@ -51,8 +51,8 @@ struct SettingsView: View {
                     } else {
                         Button("カメラとつなぐ") { camera.start() }
                     }
-                    Button("カメラの記録をコピー") { camera.copyLog() }
-                    Button("印刷の記録をコピー") { model.printer.copyLog() }
+                    CopyButton("カメラの記録をコピー") { camera.copyLog() }
+                    CopyButton("印刷の記録をコピー") { model.printer.copyLog() }
                     Text("カメラの電源を切ったときの自動の対応は、テスト11の結果を見て作ります。いまは、電源を切る前に「接続を切る」を押してください。")
                         .font(.footnote).foregroundStyle(.secondary)
                 }

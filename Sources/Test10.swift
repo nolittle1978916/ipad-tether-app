@@ -175,7 +175,7 @@ struct Test10View: View {
                 Button("止める") { lab.stop() }
                     .buttonStyle(.bordered)
                     .disabled(!lab.isRunning)
-                Button("記録をコピー") {
+                CopyButton("記録をコピー") {
                     var all = lab.lines
                     if !printLab.lines.isEmpty {
                         all.append("==== Link+(送るだけ)の記録 ====")
@@ -265,7 +265,7 @@ struct Test11View: View {
                 Button("始める") { lab.start() }
                     .buttonStyle(.borderedProminent)
                     .disabled(lab.isRunning)
-                Button("記録をコピー") { lab.copyLog() }
+                CopyButton("記録をコピー") { lab.copyLog() }
                     .buttonStyle(.bordered)
             }
             HStack(spacing: 8) {

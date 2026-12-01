@@ -158,3 +158,25 @@ struct NewPhotoBanner: View {
         }
     }
 }
+
+/// 押すと、3秒間「コピーしました ✓」と出るボタン(押せたことが見て分かるように)
+struct CopyButton: View {
+    let title: String
+    let action: () -> Void
+    @State private var copied = false
+
+    init(_ title: String, action: @escaping () -> Void) {
+        self.title = title
+        self.action = action
+    }
+
+    var body: some View {
+        Button {
+            action()
+            copied = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) { copied = false }
+        } label: {
+            Text(copied ? "コピーしました ✓ ここに貼れます" : title)
+        }
+    }
+}

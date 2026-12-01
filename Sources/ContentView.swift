@@ -216,7 +216,7 @@ struct ContentView: View {
                     Button("止める") { lab.stop() }
                         .buttonStyle(.bordered)
                         .disabled(!lab.isRunning)
-                    Button("記録をコピー") { lab.copyLog() }
+                    CopyButton("記録をコピー") { lab.copyLog() }
                         .buttonStyle(.bordered)
                 }
                 Text("ライブビューの映像: \(lab.liveFrameCount) 枚届きました")

@@ -144,6 +144,9 @@ private struct WaitingContent: View {
                 Image(systemName: "camera.viewfinder")
                     .font(.system(size: 110))
                     .foregroundStyle(camera.state.color)
+                if camera.state == .searching || camera.state == .connecting {
+                    ProgressView().controlSize(.large)
+                }
                 Text(camera.state == .connected ? "カメラで撮影してください" : camera.state.text)
                     .font(.largeTitle.bold())
                     .multilineTextAlignment(.center)
@@ -209,6 +212,14 @@ struct LastPhotoView: View {
                 PhotoImage(photo: photo, url: model.store.url(for: photo), maxPixel: 2000)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 VStack(spacing: 14) {
+                    Text("受け取った時刻 \(photo.receivedAt.formatted(date: .omitted, time: .standard))")
+                        .font(.headline)
+                    if !model.libraryNote.isEmpty {
+                        Text(model.libraryNote)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                    }
                     Text("黄色の点線の中が印刷されます")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
@@ -289,7 +300,7 @@ struct PrintProgressView: View {
                         Text("Link+ の電源が入っているか、iPhone の公式アプリがつないでいないかを確かめてください。もう一度印刷するときは、写真を選び直してください。")
                             .font(.subheadline)
                             .multilineTextAlignment(.center)
-                        Button("記録をコピー") { printer.copyLog() }
+                        CopyButton("記録をコピー") { printer.copyLog() }
                             .buttonStyle(BigButtonStyle())
                             .frame(maxWidth: 260)
                     }
