@@ -1,0 +1,155 @@
+import SwiftUI
+import UIKit
+
+/// 本番アプリのカメラ係。テスト10で確かめた「つなぎっぱなし・切れたら自動でつなぎ直す」を使う。
+/// 届いた写真は onPhoto で渡す。記録は「点検」で写せるように、最後の 3000 行だけ持つ。
+final class CameraService: ObservableObject, @unchecked Sendable {
+    enum State: Equatable {
+        case off
+        case searching
+        case connecting
+        case connected
+        case retrying(Double)
+
+        var text: String {
+            switch self {
+            case .off: return "カメラとつないでいません"
+            case .searching: return "カメラを探しています"
+            case .connecting: return "カメラと挨拶しています"
+            case .connected: return "カメラとつながっています"
+            case .retrying(let s): return String(format: "切れました。%.0f 秒後につなぎ直します", s)
+            }
+        }
+
+        var color: Color {
+            switch self {
+            case .off: return .gray
+            case .searching, .connecting: return .yellow
+            case .connected: return .green
+            case .retrying: return .orange
+            }
+        }
+    }
+
+    @Published private(set) var state: State = .off
+    @Published private(set) var isOn = false
+    @Published private(set) var lines: [String] = []
+    /// iPad の Wi-Fi の住所が 192.0.0.x(iPhone のテザリングで、IPv4 がもらえていない)
+    @Published private(set) var needsManualIP = false
+    @Published private(set) var ipText = ""
+
+    /// 写真が届いたとき(メインスレッドで呼ぶ)
+    var onPhoto: (Data) -> Void = { _ in }
+
+    private var keeper: CameraKeeper?
+    private var handshake: TetherHandshake?
+    private var hostHint = ""
+    private var ipTimer: Timer?
+
+    // テスト7〜11と同じ、このアプリ専用の識別番号(16バイト)
+    private static let guid: [UInt8] = [0x69, 0x50, 0x61, 0x64, 0x4D, 0x69, 0x6E, 0x69, 0x54, 0x65, 0x74, 0x68, 0x65, 0x72, 0x00, 0x01]
+
+    private func add(_ line: String) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self = self else { return }
+            self.lines.append(line)
+            if self.lines.count > 3000 { self.lines.removeFirst(self.lines.count - 3000) }
+        }
+    }
+
+    func note(_ text: String) {
+        let f = DateFormatter()
+        f.dateFormat = "HH:mm:ss"
+        add("[\(f.string(from: Date()))] " + text)
+    }
+
+    func start() {
+        guard !isOn else { return }
+        isOn = true
+        note("カメラ係を始めます(版 \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"))")
+        Task { @MainActor in ScreenAwake.hold("camera") }
+        checkIP()
+        ipTimer?.invalidate()
+        ipTimer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in self?.checkIP() }
+
+        let k = CameraKeeper(options: CameraKeeper.Options(guid: CameraService.guid))
+        k.discover = { [weak self] found, gaveUp in
+            DispatchQueue.main.async {
+                guard let self = self, self.isOn else { return }
+                let hs = TetherHandshake()
+                hs.keepListening = true
+                hs.giveUpSeconds = 60
+                hs.logSink = { [weak self] line in self?.add("(出会い) " + line) }
+                hs.onCameraAnnounced = { [weak self] host, port in
+                    DispatchQueue.main.async { self?.hostHint = host }
+                    found(host, port)
+                }
+                hs.onFinished = { gaveUp() }
+                self.handshake = hs
+                hs.start(cameraHost: self.hostHint)
+            }
+        }
+        k.stopDiscovery = { [weak self] in
+            DispatchQueue.main.async {
+                self?.handshake?.stop()
+                self?.handshake = nil
+            }
+        }
+        k.onLog = { [weak self] line in self?.add(line) }
+        k.onPhase = { [weak self] phase in
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                switch phase {
+                case .stopped: self.state = .off
+                case .searching: self.state = .searching
+                case .connecting: self.state = .connecting
+                case .connected: self.state = .connected
+                case .waitingRetry(let s): self.state = .retrying(s)
+                }
+            }
+        }
+        k.onImage = { [weak self] data, note in
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                self.add("写真を受け取りました: " + note)
+                self.onPhoto(data)
+            }
+        }
+        keeper = k
+        k.start()
+    }
+
+    /// カメラとの接続を切る。カメラに「会話を終えます」を送ってから切る(テスト11で効き目を確かめる)
+    func stop() {
+        guard isOn else { return }
+        isOn = false
+        note("カメラとの接続を切ります(会話を終えると伝えてから切ります)")
+        keeper?.stop(graceful: true)
+        keeper = nil
+        state = .off
+        ipTimer?.invalidate()
+        ipTimer = nil
+        Task { @MainActor in ScreenAwake.release("camera") }
+    }
+
+    /// アプリが前に戻ってきたとき
+    func nudge() {
+        keeper?.nudge()
+        checkIP()
+    }
+
+    func copyLog() {
+        UIPasteboard.general.string = lines.joined(separator: "\n")
+    }
+
+    private func checkIP() {
+        if let (ip, _) = NetworkScanner.localIPv4() {
+            let t = NetworkScanner.text(ip)
+            ipText = t
+            needsManualIP = t.hasPrefix("192.0.0.")
+        } else {
+            ipText = ""
+            needsManualIP = false
+        }
+    }
+}

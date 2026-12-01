@@ -1,0 +1,111 @@
+import SwiftUI
+import UIKit
+
+struct SettingsView: View {
+    @ObservedObject var model: AppModel
+    @ObservedObject var camera: CameraService
+    @ObservedObject var store: PhotoStore
+    @Environment(\.dismiss) private var dismiss
+    @State private var confirmDelete = false
+
+    private var version: String {
+        let v = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
+        let b = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?"
+        return "\(v)(\(b))"
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("印刷") {
+                    Picker("色の補正", selection: $model.correctionRaw) {
+                        Text("補正なし").tag(PrintCorrection.none.rawValue)
+                        Text("弱").tag(PrintCorrection.weak.rawValue)
+                        Text("中").tag(PrintCorrection.medium.rawValue)
+                        Text("強").tag(PrintCorrection.strong.rawValue)
+                    }
+                    Text("色の補正は、テスト12(4つ並べの見比べ)の結果を見て決めます。決まるまでは「補正なし」のままにしてください。")
+                        .font(.footnote).foregroundStyle(.secondary)
+                    Toggle("シンプルで印刷する(確認用)", isOn: $model.simpleMode)
+                    Text("ふだんは Design Print で印刷します。オンにすると、画質の低いシンプルで印刷します(調べるときだけ使います)。")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+
+                Section("写真の保存") {
+                    Toggle("写真アプリにも保存する", isOn: $model.saveToLibrary)
+                    if !model.libraryNote.isEmpty {
+                        Text(model.libraryNote).font(.footnote).foregroundStyle(.secondary)
+                    }
+                    LabeledContent("アプリの中の写真", value: "\(store.photos.count) 枚")
+                    Button("アプリの中の写真を全部消す", role: .destructive) { confirmDelete = true }
+                        .disabled(store.photos.isEmpty)
+                    Text("写真アプリに保存した写真は消えません。")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+
+                Section("カメラ") {
+                    LabeledContent("状態", value: camera.state.text)
+                    LabeledContent("iPad の住所", value: camera.ipText.isEmpty ? "分かりません" : camera.ipText)
+                    if camera.isOn {
+                        Button("カメラとの接続を切る", role: .destructive) { camera.stop() }
+                    } else {
+                        Button("カメラとつなぐ") { camera.start() }
+                    }
+                    Button("カメラの記録をコピー") { camera.copyLog() }
+                    Button("印刷の記録をコピー") { model.printer.copyLog() }
+                    Text("カメラの電源を切ったときの自動の対応は、テスト11の結果を見て作ります。いまは、電源を切る前に「接続を切る」を押してください。")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+
+                Section("点検") {
+                    NavigationLink("点検(これまでのテスト画面)") {
+                        InspectionView(model: model)
+                    }
+                    Text("開いている間は、本番のカメラ係を止めます。閉じると、また自動でつなぎます。")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+
+                Section {
+                    LabeledContent("このアプリの版", value: version)
+                }
+            }
+            .navigationTitle("設定")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("閉じる") { dismiss() }
+                }
+            }
+            .confirmationDialog("アプリの中の写真を全部消しますか?", isPresented: $confirmDelete, titleVisibility: .visible) {
+                Button("\(store.photos.count) 枚を消す", role: .destructive) {
+                    model.screen = .waiting
+                    model.shownPhotoID = nil
+                    model.newArrivals = []
+                    store.deleteAll()
+                    ImageCache.shared.removeAllObjects()
+                }
+                Button("やめる", role: .cancel) {}
+            } message: {
+                Text("写真アプリに保存した写真は消えません。元には戻せません。")
+            }
+        }
+    }
+}
+
+/// 点検: これまでのテスト画面(テスト1〜12)。開いている間は、本番のカメラ係を止める
+struct InspectionView: View {
+    @ObservedObject var model: AppModel
+    @State private var wasOn = false
+
+    var body: some View {
+        ContentView()
+            .navigationTitle("点検")
+            .onAppear {
+                wasOn = model.camera.isOn
+                if wasOn { model.camera.stop() }
+            }
+            .onDisappear {
+                if wasOn { model.camera.start() }
+            }
+    }
+}

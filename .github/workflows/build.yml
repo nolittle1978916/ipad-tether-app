@@ -48,8 +48,13 @@ jobs:
 
       - name: Self-test of the Link+ print path (fake printer, no film)
         run: |
-          swiftc -swift-version 5 Sources/LinkPlusProtocol.swift Sources/LinkPlusClient.swift Sources/LinkPlusBLE.swift Sources/PrintImage.swift Sources/PrintColor.swift Tests/LinkPlusSelfTest/main.swift -o lp_selftest
+          swiftc -swift-version 5 Sources/LinkPlusProtocol.swift Sources/LinkPlusClient.swift Sources/LinkPlusBLE.swift Sources/PrintImage.swift Sources/PrintColor.swift Sources/App/CropMath.swift Tests/LinkPlusSelfTest/main.swift -o lp_selftest
           ./lp_selftest lp_preview dump
+
+      - name: Self-test of the real app's logic (crop, print image, photo store; no camera, no printer)
+        run: |
+          swiftc -swift-version 5 Sources/App/CropMath.swift Sources/App/PhotoStore.swift Sources/PrintImage.swift Sources/PrintColor.swift Tests/AppLogicTest/main.swift -o applogic
+          ./applogic
 
       - name: Save the generated print images (for looking at them)
         if: always()

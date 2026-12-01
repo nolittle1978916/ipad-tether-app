@@ -4,7 +4,7 @@ import SwiftUI
 struct TetherPracticeApp: App {
     var body: some Scene {
         WindowGroup {
-            ContentView()
+            RootView()
         }
     }
 }

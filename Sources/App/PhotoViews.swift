@@ -1,0 +1,160 @@
+import SwiftUI
+import UIKit
+
+/// 読み込んだ写真の絵を覚えておく(何度も読み直さないため)
+enum ImageCache {
+    static let shared: NSCache<NSString, UIImage> = {
+        let c = NSCache<NSString, UIImage>()
+        c.countLimit = 60
+        return c
+    }()
+}
+
+/// 箱の中に、形を保ってぴったり入る位置と大きさ
+func fitRect(_ size: CGSize, in box: CGSize) -> CGRect {
+    guard size.width > 0, size.height > 0, box.width > 0, box.height > 0 else { return .zero }
+    let s = min(box.width / size.width, box.height / size.height)
+    let w = size.width * s, h = size.height * s
+    return CGRect(x: (box.width - w) / 2, y: (box.height - h) / 2, width: w, height: h)
+}
+
+/// 切り抜きの範囲を、画面の上の四角に直す
+func frameRect(_ crop: CropRect, in fit: CGRect) -> CGRect {
+    CGRect(x: fit.minX + crop.x * fit.width, y: fit.minY + crop.y * fit.height,
+           width: crop.w * fit.width, height: crop.h * fit.height)
+}
+
+/// 写真1枚を、箱にぴったり入れて出す。印刷される範囲(黄色の点線)も重ねられる
+struct PhotoImage: View {
+    let photo: StoredPhoto
+    let url: URL
+    var maxPixel = 1600
+    var showFrame = true
+    /// 切り抜きの画面などで、覚えている範囲の代わりに出す範囲
+    var cropOverride: CropRect?
+
+    @State private var image: UIImage?
+
+    var body: some View {
+        GeometryReader { geo in
+            let fit = fitRect(CGSize(width: photo.width, height: photo.height), in: geo.size)
+            ZStack(alignment: .topLeading) {
+                if let img = image {
+                    Image(uiImage: img)
+                        .resizable()
+                        .frame(width: fit.width, height: fit.height)
+                        .position(x: fit.midX, y: fit.midY)
+                } else {
+                    Rectangle()
+                        .fill(Color.gray.opacity(0.25))
+                        .frame(width: fit.width, height: fit.height)
+                        .position(x: fit.midX, y: fit.midY)
+                    ProgressView()
+                        .position(x: fit.midX, y: fit.midY)
+                }
+                if showFrame {
+                    let r = frameRect(cropOverride ?? photo.effectiveCrop, in: fit)
+                    CropOutline(rect: r, fit: fit)
+                }
+            }
+        }
+        .task(id: "\(photo.id)-\(maxPixel)") { await load() }
+    }
+
+    private func load() async {
+        let key = "\(photo.id)-\(maxPixel)" as NSString
+        if let c = ImageCache.shared.object(forKey: key) { image = c; return }
+        let u = url, m = maxPixel
+        let cg = await Task.detached(priority: .userInitiated) { PhotoStore.thumbnail(of: u, maxPixel: m) }.value
+        if let cg = cg {
+            let ui = UIImage(cgImage: cg)
+            ImageCache.shared.setObject(ui, forKey: key)
+            image = ui
+        }
+    }
+}
+
+/// 印刷される範囲: 外側を少し暗くして、黄色の点線で囲む
+struct CropOutline: View {
+    let rect: CGRect
+    let fit: CGRect
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            Path { p in
+                p.addRect(fit)
+                p.addRect(rect)
+            }
+            .fill(Color.black.opacity(0.45), style: FillStyle(eoFill: true))
+            Rectangle()
+                .stroke(Color.yellow, style: StrokeStyle(lineWidth: 3, dash: [10, 6]))
+                .frame(width: rect.width, height: rect.height)
+                .position(x: rect.midX, y: rect.midY)
+        }
+        .allowsHitTesting(false)
+    }
+}
+
+/// カメラとの接続の状態(色つきの丸と文字)
+struct CameraStatusPill: View {
+    @ObservedObject var camera: CameraService
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Circle().fill(camera.state.color).frame(width: 14, height: 14)
+            Text(camera.state.text).font(.headline)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .background(Capsule().fill(Color.secondary.opacity(0.18)))
+    }
+}
+
+/// 大きめのボタン
+struct BigButtonStyle: ButtonStyle {
+    var prominent = false
+    var tint: Color = .accentColor
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.title3.bold())
+            .frame(maxWidth: .infinity, minHeight: 64)
+            .padding(.horizontal, 12)
+            .foregroundStyle(prominent ? Color.white : tint)
+            .background(
+                RoundedRectangle(cornerRadius: 16)
+                    .fill(prominent ? tint : tint.opacity(0.15))
+            )
+            .opacity(configuration.isPressed ? 0.7 : 1)
+    }
+}
+
+/// 新しい写真が届いたことを知らせる帯(押すと、その写真へ)
+struct NewPhotoBanner: View {
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
+        if !model.newArrivals.isEmpty {
+            Button {
+                model.goToNewest()
+            } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: "photo.badge.plus")
+                    Text("新しい写真 \(model.newArrivals.count) 枚")
+                        .bold()
+                    Text(model.printer.isRunning ? "(印刷が終わったら見られます)" : "押すと見られます")
+                        .font(.subheadline)
+                }
+                .font(.title3)
+                .foregroundStyle(.black)
+                .padding(.horizontal, 20)
+                .padding(.vertical, 12)
+                .background(Capsule().fill(Color.yellow))
+                .shadow(radius: 6)
+            }
+            .buttonStyle(.plain)
+            .padding(.top, 8)
+            .transition(.move(edge: .top).combined(with: .opacity))
+        }
+    }
+}

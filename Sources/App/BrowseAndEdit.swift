@@ -1,0 +1,311 @@
+import SwiftUI
+import UIKit
+
+// MARK: G4 ほかの写真を見る(2枚並べが基本。1枚ずつにも切りかえられる)
+
+struct BrowserView: View {
+    @EnvironmentObject var model: AppModel
+    @ObservedObject var store: PhotoStore
+    @State private var perPage = 2
+    @State private var page = 0
+    /// 選んだ写真(選んだ順)
+    @State private var selected: [String] = []
+
+    /// 新しい順
+    private var photos: [StoredPhoto] { Array(store.photos.reversed()) }
+
+    private var pages: [[StoredPhoto]] {
+        stride(from: 0, to: photos.count, by: perPage).map { Array(photos[$0..<min($0 + perPage, photos.count)]) }
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if photos.isEmpty {
+                Spacer()
+                Text("まだ写真がありません").font(.title2).foregroundStyle(.secondary)
+                Spacer()
+            } else {
+                TabView(selection: $page) {
+                    ForEach(Array(pages.enumerated()), id: \.offset) { i, group in
+                        PageView(group: group, selected: $selected)
+                            .tag(i)
+                    }
+                }
+                .tabViewStyle(.page(indexDisplayMode: .never))
+                pageBar
+                actionBar
+            }
+        }
+        .navigationTitle("写真を選ぶ")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .principal) {
+                Picker("見え方", selection: $perPage) {
+                    Text("2枚ずつ").tag(2)
+                    Text("1枚ずつ").tag(1)
+                }
+                .pickerStyle(.segmented)
+                .frame(width: 240)
+            }
+        }
+        .onChange(of: perPage) { old, new in
+            // 見え方を変えても、いま見ている写真の近くにとどまる
+            page = min(page * old / max(new, 1), max(pages.count - 1, 0))
+        }
+        .onChange(of: store.photos.count) { _, _ in
+            selected = selected.filter { store.photo(id: $0) != nil }
+        }
+    }
+
+    private var pageBar: some View {
+        HStack(spacing: 20) {
+            Button {
+                withAnimation { page = max(page - 1, 0) }
+            } label: {
+                Label("新しいほう", systemImage: "chevron.left")
+            }
+            .disabled(page == 0)
+            Text("\(min(page + 1, max(pages.count, 1))) / \(max(pages.count, 1))")
+                .font(.headline.monospacedDigit())
+            Button {
+                withAnimation { page = min(page + 1, pages.count - 1) }
+            } label: {
+                Label("古いほう", systemImage: "chevron.right")
+                    .labelStyle(TrailingIconLabelStyle())
+            }
+            .disabled(page >= pages.count - 1)
+        }
+        .font(.title3)
+        .padding(.vertical, 8)
+    }
+
+    private var actionBar: some View {
+        HStack(spacing: 14) {
+            Text(selected.isEmpty ? "写真を押すと選べます" : "\(selected.count) 枚選んでいます")
+                .font(.headline)
+                .frame(minWidth: 180, alignment: .leading)
+            if !selected.isEmpty {
+                Button("選ぶのをやめる") { selected = [] }
+                    .buttonStyle(BigButtonStyle(tint: .secondary))
+                    .frame(maxWidth: 200)
+            }
+            Button {
+                if let id = selected.first, let p = store.photo(id: id) { model.cropTarget = p }
+            } label: {
+                Label("切り抜き", systemImage: "crop")
+            }
+            .buttonStyle(BigButtonStyle())
+            .frame(maxWidth: 200)
+            .disabled(selected.count != 1)
+            Button {
+                model.requestPrint(selected)
+            } label: {
+                Label(selected.count > 1 ? "\(selected.count) 枚を印刷" : "印刷", systemImage: "printer.fill")
+            }
+            .buttonStyle(BigButtonStyle(prominent: true))
+            .frame(maxWidth: 260)
+            .disabled(selected.isEmpty)
+        }
+        .padding(.horizontal, 20)
+        .padding(.bottom, 16)
+    }
+}
+
+private struct TrailingIconLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 6) { configuration.title; configuration.icon }
+    }
+}
+
+/// G4 の1ページ(2枚、または1枚)
+private struct PageView: View {
+    @EnvironmentObject var model: AppModel
+    let group: [StoredPhoto]
+    @Binding var selected: [String]
+
+    var body: some View {
+        GeometryReader { geo in
+            let wide = geo.size.width > geo.size.height
+            let layout = wide ? AnyLayout(HStackLayout(spacing: 16)) : AnyLayout(VStackLayout(spacing: 16))
+            layout {
+                ForEach(group) { p in
+                    PhotoCard(photo: p, order: selected.firstIndex(of: p.id).map { $0 + 1 }) {
+                        if let i = selected.firstIndex(of: p.id) {
+                            selected.remove(at: i)
+                        } else {
+                            selected.append(p.id)
+                        }
+                    }
+                }
+            }
+            .padding(16)
+        }
+    }
+}
+
+/// 選べる写真1枚。選ぶと、選んだ順の番号が右上に出る
+private struct PhotoCard: View {
+    @EnvironmentObject var model: AppModel
+    let photo: StoredPhoto
+    let order: Int?
+    let toggle: () -> Void
+
+    var body: some View {
+        ZStack(alignment: .topTrailing) {
+            PhotoImage(photo: photo, url: model.store.url(for: photo), maxPixel: 1400)
+                .padding(6)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12)
+                        .stroke(order != nil ? Color.accentColor : Color.clear, lineWidth: 5)
+                )
+            ZStack {
+                Circle()
+                    .fill(order != nil ? Color.accentColor : Color.black.opacity(0.45))
+                    .frame(width: 48, height: 48)
+                Circle()
+                    .stroke(Color.white, lineWidth: 3)
+                    .frame(width: 48, height: 48)
+                if let n = order {
+                    Text("\(n)").font(.title2.bold()).foregroundStyle(.white)
+                }
+            }
+            .padding(16)
+        }
+        .contentShape(Rectangle())
+        .onTapGesture(perform: toggle)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+// MARK: 切り抜き(枠を指で動かす・2本指で広げる・元に戻す)
+
+struct CropView: View {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    let photo: StoredPhoto
+
+    @State private var crop: CropRect = CropRect(x: 0, y: 0, w: 1, h: 1)
+    @State private var dragBase: CropRect?
+    @State private var pinchBase: CropRect?
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 16) {
+                NewPhotoBanner()
+                Text("黄色の枠を指で動かせます。2本指で広げたり、せばめたりできます。枠の中が印刷されます。")
+                    .font(.title3)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal)
+                GeometryReader { geo in
+                    let fit = fitRect(CGSize(width: photo.width, height: photo.height), in: geo.size)
+                    PhotoImage(photo: photo, url: model.store.url(for: photo), maxPixel: 2000, showFrame: true, cropOverride: crop)
+                        .contentShape(Rectangle())
+                        .gesture(dragGesture(fit: fit).simultaneously(with: pinchGesture))
+                }
+                .padding(.horizontal, 16)
+                HStack(spacing: 14) {
+                    Button("元に戻す(真ん中)") {
+                        crop = CropMath.defaultCrop(width: photo.width, height: photo.height)
+                    }
+                    .buttonStyle(BigButtonStyle(tint: .secondary))
+                    Button("やめる") { dismiss() }
+                        .buttonStyle(BigButtonStyle())
+                    Button("決める") {
+                        let def = CropMath.defaultCrop(width: photo.width, height: photo.height)
+                        model.store.setCrop(crop == def ? nil : crop, for: photo.id)
+                        dismiss()
+                    }
+                    .buttonStyle(BigButtonStyle(prominent: true))
+                }
+                .frame(maxWidth: 720)
+                .padding(.horizontal, 20)
+                .padding(.bottom, 16)
+            }
+            .navigationTitle("切り抜き")
+            .navigationBarTitleDisplayMode(.inline)
+        }
+        .onAppear { crop = photo.effectiveCrop }
+        .interactiveDismissDisabled()
+    }
+
+    private func dragGesture(fit: CGRect) -> some Gesture {
+        DragGesture(minimumDistance: 1)
+            .onChanged { v in
+                guard fit.width > 0, fit.height > 0 else { return }
+                let base = dragBase ?? crop
+                if dragBase == nil { dragBase = crop }
+                crop = CropMath.moved(base, dx: v.translation.width / fit.width, dy: v.translation.height / fit.height,
+                                      width: photo.width, height: photo.height)
+            }
+            .onEnded { _ in dragBase = nil }
+    }
+
+    private var pinchGesture: some Gesture {
+        MagnifyGesture()
+            .onChanged { v in
+                let base = pinchBase ?? crop
+                if pinchBase == nil { pinchBase = crop }
+                crop = CropMath.scaled(base, by: v.magnification, width: photo.width, height: photo.height)
+            }
+            .onEnded { _ in pinchBase = nil }
+    }
+}
+
+// MARK: 印刷前の確認の窓(印刷される写真と範囲を必ず出す)
+
+struct ConfirmPrintView: View {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    let ids: [String]
+
+    private var photos: [StoredPhoto] { ids.compactMap { model.store.photo(id: $0) } }
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 18) {
+                NewPhotoBanner()
+                Text("\(model.printMode.label) で \(photos.count) 枚印刷します")
+                    .font(.title.bold())
+                Text("フィルムを \(photos.count) 枚使います(1枚約120円、合わせて約 \(photos.count * 120) 円)。黄色の点線の中が印刷されます。")
+                    .font(.title3)
+                    .multilineTextAlignment(.center)
+                if let left = model.printer.filmLeft, left < photos.count {
+                    Label("前に読んだときのフィルムの残りは \(left) 枚です。足りない分は印刷されません", systemImage: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.orange)
+                        .font(.headline)
+                }
+                ScrollView(.horizontal) {
+                    HStack(spacing: 16) {
+                        ForEach(Array(photos.enumerated()), id: \.element.id) { i, p in
+                            VStack(spacing: 6) {
+                                PhotoImage(photo: p, url: model.store.url(for: p), maxPixel: 1000)
+                                    .frame(width: photos.count == 1 ? 520 : 300, height: photos.count == 1 ? 400 : 240)
+                                if photos.count > 1 {
+                                    Text("\(i + 1) 枚目").font(.headline)
+                                }
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 20)
+                }
+                .frame(maxHeight: 440)
+                HStack(spacing: 14) {
+                    Button("やめる") { dismiss() }
+                        .buttonStyle(BigButtonStyle())
+                    Button {
+                        model.confirmPrint()
+                    } label: {
+                        Label("印刷する", systemImage: "printer.fill")
+                    }
+                    .buttonStyle(BigButtonStyle(prominent: true))
+                }
+                .frame(maxWidth: 560)
+                .padding(.horizontal, 20)
+                Spacer(minLength: 0)
+            }
+            .padding(.top, 20)
+            .navigationTitle("印刷の確認")
+            .navigationBarTitleDisplayMode(.inline)
+        }
+    }
+}

@@ -18,12 +18,13 @@ targets:
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
         NSBluetoothAlwaysUsageDescription: Link+ を探して、写真を印刷するために Bluetooth を使います。
-        NSLocalNetworkUsageDescription: カメラとの Wi-Fi 通信を確かめるために使います。
+        NSLocalNetworkUsageDescription: カメラから Wi-Fi で写真を受け取るために使います。
+        NSPhotoLibraryAddUsageDescription: 受け取った写真を、写真アプリにも保存するために使います。
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.ipadtether.practice
         TARGETED_DEVICE_FAMILY: "2"
         SWIFT_VERSION: "5.0"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-        MARKETING_VERSION: "0.12.1"
-        CURRENT_PROJECT_VERSION: "14"
+        MARKETING_VERSION: "0.20.0"
+        CURRENT_PROJECT_VERSION: "20"

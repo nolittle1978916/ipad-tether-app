@@ -80,10 +80,10 @@ enum PrintImage {
 
     // MARK: 作る
 
-    static func prepare(source: Data, mode: PrintMode, correction: PrintCorrection = .none) throws -> PreparedImage {
+    static func prepare(source: Data, mode: PrintMode, correction: PrintCorrection = .none, crop: CropRect? = nil) throws -> PreparedImage {
         guard let img = decode(source, maxPixel: 2400) else { throw PrintImageError.unreadable }
         if correction == .sheet { return try prepareSheet(image: img, mode: mode) }
-        return try prepare(image: img, mode: mode, correction: correction)
+        return try prepare(image: img, mode: mode, correction: correction, crop: crop)
     }
 
     /// 同じ写真を、補正なし・弱・中・強の4つ並べた1枚(見比べシート)にして、印刷用の画像にする
@@ -99,7 +99,8 @@ enum PrintImage {
         return p
     }
 
-    static func prepare(image img: CGImage, mode: PrintMode, correction: PrintCorrection) throws -> PreparedImage {
+    /// crop: 切り抜きの範囲(本番アプリの編集画面で決めたもの)。nil なら、今までどおり真ん中で切り取る
+    static func prepare(image img: CGImage, mode: PrintMode, correction: PrintCorrection, crop: CropRect? = nil) throws -> PreparedImage {
         let w = img.width
         let h = img.height
         let landscape = w >= h
@@ -114,8 +115,13 @@ enum PrintImage {
         }
         cw = max(cw, 1)
         ch = max(ch, 1)
-        let x0 = (w - cw) / 2
-        let y0 = (h - ch) / 2
+        var x0 = (w - cw) / 2
+        var y0 = (h - ch) / 2
+        if let c = crop {
+            let px = CropMath.pixelRect(c, width: w, height: h)
+            x0 = Int(px.origin.x); y0 = Int(px.origin.y)
+            cw = Int(px.width); ch = Int(px.height)
+        }
         guard let cropped = img.cropping(to: CGRect(x: x0, y: y0, width: cw, height: ch)) else {
             throw PrintImageError.drawFailed
         }
