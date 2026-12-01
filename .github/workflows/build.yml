@@ -4,6 +4,9 @@ on:
   workflow_dispatch:
   push:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: macos-26
@@ -162,3 +165,17 @@ jobs:
         with:
           name: screens
           path: screens
+
+      # 画面の写しを、置き場所の別の枝(screens-out)にも置く(開発の側から見られるように)
+      - name: Put the screen shots on the screens-out branch
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        run: |
+          [ -d screens ] && [ "$(ls screens | wc -l)" -gt 0 ] || exit 0
+          cd screens
+          git init -q -b screens-out
+          git config user.name "screens bot"
+          git config user.email "screens@example.invalid"
+          git add -A
+          git commit -qm "Screen shots of ${GITHUB_SHA::7}"
+          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git" screens-out
