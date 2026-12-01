@@ -97,14 +97,9 @@ struct BrowserView: View {
             .buttonStyle(BigButtonStyle())
             .frame(maxWidth: 200)
             .disabled(selected.count != 1)
-            Button {
-                model.requestPrint(selected)
-            } label: {
-                Label(selected.count > 1 ? "\(selected.count) 枚を印刷" : "印刷", systemImage: "printer.fill")
-            }
-            .buttonStyle(BigButtonStyle(prominent: true))
-            .frame(maxWidth: 260)
-            .disabled(selected.isEmpty)
+            PrintButton(model: model, printer: model.printer, ids: selected,
+                        title: selected.count > 1 ? "\(selected.count) 枚を印刷" : "印刷")
+                .frame(maxWidth: 260)
         }
         .padding(.horizontal, 20)
         .padding(.bottom, 16)
@@ -269,11 +264,7 @@ struct ConfirmPrintView: View {
                 Text("フィルムを \(photos.count) 枚使います(1枚約120円、合わせて約 \(photos.count * 120) 円)。黄色の点線の中が印刷されます。")
                     .font(.title3)
                     .multilineTextAlignment(.center)
-                if let left = model.printer.filmLeft, left < photos.count {
-                    Label("前に読んだときのフィルムの残りは \(left) 枚です。足りない分は印刷されません", systemImage: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.orange)
-                        .font(.headline)
-                }
+                ConfirmLevelsView(printer: model.printer, count: photos.count)
                 ScrollView(.horizontal) {
                     HStack(spacing: 16) {
                         ForEach(Array(photos.enumerated()), id: \.element.id) { i, p in
@@ -292,12 +283,7 @@ struct ConfirmPrintView: View {
                 HStack(spacing: 14) {
                     Button("やめる") { dismiss() }
                         .buttonStyle(BigButtonStyle())
-                    Button {
-                        model.confirmPrint()
-                    } label: {
-                        Label("印刷する", systemImage: "printer.fill")
-                    }
-                    .buttonStyle(BigButtonStyle(prominent: true))
+                    ConfirmPrintButton(model: model, printer: model.printer)
                 }
                 .frame(maxWidth: 560)
                 .padding(.horizontal, 20)

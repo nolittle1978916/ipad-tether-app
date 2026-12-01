@@ -176,6 +176,26 @@ do {
     try? FileManager.default.removeItem(at: dir)
 }
 
+print("== フィルム残りと電池の色の段階・赤い警告")
+do {
+    let f: [(Int?, LevelStage)] = [(nil, .unknown), (10, .normal), (4, .normal), (3, .low), (2, .veryLow), (1, .critical), (0, .critical)]
+    for (n, want) in f { check(PrinterLevels.film(n) == want, "フィルム \(n.map(String.init) ?? "不明") 枚 → 段階 \(want)") }
+    let b: [(Int?, LevelStage)] = [(nil, .unknown), (100, .normal), (50, .normal), (49, .low), (30, .low), (29, .veryLow), (16, .veryLow), (15, .critical), (0, .critical)]
+    for (p, want) in b { check(PrinterLevels.battery(p, charging: false) == want, "電池 \(p.map(String.init) ?? "不明")% → 段階 \(want)") }
+    check(PrinterLevels.battery(10, charging: true) == .normal, "充電中は電池 10% でも赤にしない")
+    check(PrinterLevels.warning(film: 5, battery: 80, charging: false) == nil, "十分あるときは警告を出さない")
+    check(PrinterLevels.warning(film: 2, battery: 20, charging: false) == nil, "オレンジの段階では赤い警告を出さない")
+    let w1 = PrinterLevels.warning(film: 1, battery: 80, charging: false)
+    check(w1?.title == "フィルムがあと 1 枚です。", "フィルム1枚で警告: \(w1?.title ?? "なし")")
+    let w0 = PrinterLevels.warning(film: 0, battery: 12, charging: false)
+    check(w0?.title == "フィルムがありません。電池が 12% です。", "0枚と電池12%で警告: \(w0?.title ?? "なし")")
+    check(w0?.detail.contains("充電") == true, "電池の警告には充電の案内がある")
+    let k1 = PrinterLevels.warningKey(film: 1, battery: 80, charging: false)
+    let k0 = PrinterLevels.warningKey(film: 0, battery: 80, charging: false)
+    check(k1 != k0, "「あとで」のあと、フィルムが減ったら警告がまた出る")
+    check(PrinterLevels.warningKey(film: 1, battery: 14, charging: false) == PrinterLevels.warningKey(film: 1, battery: 13, charging: false), "電池が1%減っただけでは、また出さない(5%ごと)")
+}
+
 print("\n合格 \(passes) 件、不合格 \(failures) 件")
 if failures > 0 {
     print("APPLOGIC: FAILED")

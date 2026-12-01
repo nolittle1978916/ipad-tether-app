@@ -29,6 +29,15 @@ final class PrintService: ObservableObject, @unchecked Sendable {
     @Published private(set) var total = 0
     @Published private(set) var printedCount = 0
     @Published private(set) var filmLeft: Int?
+    /// Link+ の電池(%)。読めていなければ nil
+    @Published private(set) var batteryPercent: Int?
+    @Published private(set) var charging = false
+    /// 最後にフィルム・電池を読めた時刻
+    @Published private(set) var infoDate: Date?
+    /// フィルム・電池を読みに行っている最中か
+    @Published private(set) var isReadingInfo = false
+    /// 最後に読みに行って失敗したときの理由(成功したら空)
+    @Published private(set) var infoError = ""
     @Published private(set) var message = ""
     @Published private(set) var lines: [String] = []
 
@@ -40,6 +49,8 @@ final class PrintService: ObservableObject, @unchecked Sendable {
     private var client: LinkPlusClient?
     private var ble: LinkPlusBLE?
     private var stopRequested = false
+    /// Link+ との通信は1つずつ(読みに行っている最中に印刷を押されたら、読み終わってから印刷する)
+    private let bleQueue = DispatchQueue(label: "linkplus", qos: .userInitiated)
 
     private func add(_ line: String) {
         DispatchQueue.main.async { [weak self] in
@@ -56,6 +67,47 @@ final class PrintService: ObservableObject, @unchecked Sendable {
         }
     }
 
+    /// フィルム残りと電池だけを読む(フィルムは使わない)。印刷中・読んでいる最中は何もしない
+    func refreshInfo() {
+        guard !isRunning, !isReadingInfo else { return }
+        isReadingInfo = true
+        infoError = ""
+        add("フィルム残りと電池を読みに行きます")
+        bleQueue.async { [weak self] in
+            guard let self = self else { return }
+            let ble = LinkPlusBLE()
+            ble.onLog = { [weak self] line in self?.add(line) }
+            do {
+                try ble.connect(timeout: 20)
+                let client = LinkPlusClient(transport: ble) { [weak self] line in self?.add(line) }
+                let r = try client.run(.infoOnly)
+                ble.disconnect()
+                self.apply(r.info, filmOverride: nil)
+                DispatchQueue.main.async { self.isReadingInfo = false }
+            } catch {
+                ble.disconnect()
+                self.add("読めませんでした: \(error)")
+                DispatchQueue.main.async {
+                    self.isReadingInfo = false
+                    self.infoError = "Link+ が見つかりませんでした(電源が切れているか、公式アプリがつないでいるかもしれません)"
+                }
+            }
+        }
+    }
+
+    /// 読んだ情報を画面用に覚える
+    private func apply(_ info: LPPrinterInfo, filmOverride: Int?) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self = self else { return }
+            let film = filmOverride ?? info.photosLeft
+            if film >= 0 { self.filmLeft = film }
+            if info.batteryPercent >= 0 { self.batteryPercent = info.batteryPercent }
+            self.charging = info.charging
+            self.infoDate = Date()
+            self.infoError = ""
+        }
+    }
+
     func start(_ jobs: [Job]) {
         guard !isRunning, !jobs.isEmpty else { return }
         isRunning = true
@@ -69,7 +121,7 @@ final class PrintService: ObservableObject, @unchecked Sendable {
         let mode = self.mode
         let correction = self.correction
         Task { @MainActor in ScreenAwake.hold("print") }
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+        bleQueue.async { [weak self] in
             guard let self = self else { return }
             self.work(jobs, mode: mode, correction: correction)
             DispatchQueue.main.async { self.isRunning = false }
@@ -127,9 +179,8 @@ final class PrintService: ObservableObject, @unchecked Sendable {
                 set(.sending(0), "画像を送っています(\(i + 1) / \(jobs.count) 枚目)")
                 let r = try client.run(.print(jpeg: bytes, design: mode == .design))
                 add("結果: " + r.summary)
-                if r.filmAfter >= 0 {
-                    DispatchQueue.main.async { [weak self] in self?.filmLeft = r.filmAfter }
-                }
+                // 印刷の前に読んだ電池と、印刷のあとのフィルム残りを覚える
+                self.apply(r.info, filmOverride: r.filmAfter >= 0 ? r.filmAfter : nil)
                 if r.sentPrintCommand { done += 1 }
                 DispatchQueue.main.async { [weak self] in self?.printedCount = done }
                 ble.disconnect()

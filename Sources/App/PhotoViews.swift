@@ -116,14 +116,27 @@ struct BigButtonStyle: ButtonStyle {
     var tint: Color = .accentColor
 
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
+        BigButtonBody(configuration: configuration, prominent: prominent, tint: tint)
+    }
+}
+
+/// 押せないときは、灰色にして押せないことが見て分かるようにする
+private struct BigButtonBody: View {
+    let configuration: ButtonStyleConfiguration
+    let prominent: Bool
+    let tint: Color
+    @Environment(\.isEnabled) private var isEnabled
+
+    var body: some View {
+        let t = isEnabled ? tint : Color.gray
+        return configuration.label
             .font(.title3.bold())
             .frame(maxWidth: .infinity, minHeight: 64)
             .padding(.horizontal, 12)
-            .foregroundStyle(prominent ? Color.white : tint)
+            .foregroundStyle(prominent ? Color.white.opacity(isEnabled ? 1 : 0.6) : t)
             .background(
                 RoundedRectangle(cornerRadius: 16)
-                    .fill(prominent ? tint : tint.opacity(0.15))
+                    .fill(prominent ? t.opacity(isEnabled ? 1 : 0.45) : t.opacity(0.15))
             )
             .opacity(configuration.isPressed ? 0.7 : 1)
     }

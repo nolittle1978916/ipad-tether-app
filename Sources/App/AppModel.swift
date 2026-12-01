@@ -27,6 +27,8 @@ final class AppModel: ObservableObject {
     /// 無操作5分で画面を暗くしているか
     @Published var dimmed = false
     @Published var libraryNote = ""
+    /// 赤い警告を「あとで」で隠したときの目印(フィルムや電池がさらに減ると変わり、また出る)
+    @Published var dismissedWarningKey = ""
 
     // 設定(iPad の中に覚える)
     @Published var saveToLibrary = UserDefaults.standard.object(forKey: "saveToLibrary") as? Bool ?? true {
@@ -58,7 +60,14 @@ final class AppModel: ObservableObject {
     /// 操作の途中か(このときは、新しい写真が届いても画面を変えない)
     var isBusy: Bool { showBrowser || cropTarget != nil || showConfirm || showSettings || printer.isRunning || printer.phase != .idle }
 
-    func startCamera() { camera.start() }
+    func startCamera() {
+        camera.start()
+        // アプリを開いたら、Link+ のフィルム残りと電池を1回読む(少し待ってから)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in self?.printer.refreshInfo() }
+    }
+
+    /// フィルムが 0 枚と分かっているとき(印刷ボタンを押せなくする)
+    var filmEmpty: Bool { printer.filmLeft == 0 }
 
     func receive(_ data: Data) {
         guard let p = store.add(jpeg: data) else {
@@ -108,7 +117,7 @@ final class AppModel: ObservableObject {
     }
 
     func requestPrint(_ ids: [String]) {
-        guard !ids.isEmpty, !printer.isRunning else { return }
+        guard !ids.isEmpty, !printer.isRunning, !filmEmpty else { return }
         pendingPrint = ids
         showConfirm = true
     }

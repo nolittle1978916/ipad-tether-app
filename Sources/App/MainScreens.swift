@@ -16,6 +16,7 @@ struct RootView: View {
                     model.camera.note("アプリが前に戻りました")
                     model.camera.nudge()
                     model.wake()
+                    model.printer.refreshInfo()
                 case .background:
                     model.camera.note("アプリが裏に回りました(この間は写真を受け取れません)")
                 default:
@@ -41,11 +42,15 @@ struct RootContent: View {
                     WaitingView()
                 }
             }
+            .safeAreaInset(edge: .top, spacing: 0) {
+                LowLevelBanner(model: model, printer: printer)
+            }
             .navigationTitle("テザープリント")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
+                ToolbarItemGroup(placement: .topBarLeading) {
                     CameraStatusPill(camera: camera)
+                    PrinterStatusPill(printer: printer)
                 }
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     if camera.isOn {
@@ -223,12 +228,7 @@ struct LastPhotoView: View {
                     Text("黄色の点線の中が印刷されます")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
-                    Button {
-                        model.requestPrint([photo.id])
-                    } label: {
-                        Label(model.simpleMode ? "シンプルで印刷(確認用)" : "Design Print で印刷", systemImage: "printer.fill")
-                    }
-                    .buttonStyle(BigButtonStyle(prominent: true))
+                    PrintButton(model: model, printer: model.printer, ids: [photo.id])
                     Button {
                         model.cropTarget = photo
                     } label: {
