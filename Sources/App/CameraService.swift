@@ -79,6 +79,8 @@ final class CameraService: ObservableObject, @unchecked Sendable {
         // テスト11で確かめた電源オフの合図(0xD212 の「使用中」)を見るため、0xD212 も読む
         opts.readFujiChanges = true
         opts.powerOffOnBusy = true
+        opts.listOnlyOnChange = UserDefaults.standard.object(forKey: "listOnlyOnChange") as? Bool ?? true
+        note(opts.listOnlyOnChange ? "【試し】写真の一覧は、カメラの変化があったときだけ読みます" : "写真の一覧は、2秒ごとに読みます(これまでどおり)")
         opts.tracePolls = true   // 0.20.5: 返事が遅い・普通でないときだけ記録(電源が落ちない件の調べもの)
         let k = CameraKeeper(options: opts)
         k.discover = { [weak self] found, gaveUp in

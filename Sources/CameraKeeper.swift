@@ -31,6 +31,8 @@ final class CameraKeeper: @unchecked Sendable {
         var noReconnect = false
         /// true: 「使用中(0x2019)」の返事を電源オフの合図とみなし、自分から会話を終える(本番アプリ)
         var powerOffOnBusy = false
+        /// 0.20.5 の試し: 写真の一覧は、0xD212 に変化が出たときだけ読む
+        var listOnlyOnChange = false
         /// 電源オフの合図のあと、探すのを休む秒数(すぐ探すと、カメラが電源を落とせないため。テスト10・11で確かめた)
         var quietAfterPowerOff: Double = 20
     }
@@ -154,6 +156,7 @@ final class CameraKeeper: @unchecked Sendable {
         cfg.readFujiChanges = options.readFujiChanges
         cfg.tracePolls = options.tracePolls
         cfg.powerOffOnBusy = options.powerOffOnBusy
+        cfg.listOnlyOnChange = options.listOnlyOnChange
         cfg.maxFujiChangeLogs = 400
         cfg.previousHandles = lastHandles
         cfg.pollTimeout = options.pollTimeout

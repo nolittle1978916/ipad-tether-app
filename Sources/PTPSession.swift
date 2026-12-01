@@ -164,6 +164,9 @@ final class PTPSession: @unchecked Sendable {
         /// true: 0xD212 や写真の一覧の読み取りに「使用中(0x2019)」が返ったら、カメラの電源が切られたとみなし、
         /// 自分から「会話を終えます」(CloseSession)を送って切る(テスト11で、電源スイッチを切った瞬間にこの返事が来ると確かめた)
         var powerOffOnBusy: Bool = false
+        /// true: 写真の一覧(0x1007)は、0xD212 に「変わったこと」が出たときだけ読む(0.20.5 の試し)。
+        /// 写真を1枚でも受け取ると、電源を切ってもカメラが落ちない件で、毎回の一覧の読み取りがカメラを引き止めているかを確かめるため
+        var listOnlyOnChange: Bool = false
     }
 
     private enum LoopItem: Sendable {
@@ -588,6 +591,7 @@ final class PTPSession: @unchecked Sendable {
             var beatD212 = 0, beatD212Slow = 0, beatPoll = 0, beatPollSlow = 0
             var beatMaxD212 = 0.0, beatMaxPoll = 0.0
             var beatHandles = 0
+            var listSkipNoted = false
             for await item in items {
                 if isStopped || Task.isCancelled { break }
                 switch item {
@@ -614,6 +618,7 @@ final class PTPSession: @unchecked Sendable {
                         beatD212 = 0; beatD212Slow = 0; beatPoll = 0; beatPollSlow = 0
                         beatMaxD212 = 0; beatMaxPoll = 0
                     }
+                    var fujiChanged = false
                     if fujiEventsOn {
                         let t0 = Date()
                         let rr = try? await transact(cmd, op: 0x1015, params: [0xD212], timeout: 5)
@@ -623,6 +628,7 @@ final class PTPSession: @unchecked Sendable {
                         if let r = rr {
                             if r.code == 0x2001 {
                                 let text = PTPSession.fujiEventsText(r.data)
+                                if !text.isEmpty { fujiChanged = true }
                                 if !text.isEmpty, fujiEventLogs < config.maxFujiChangeLogs {
                                     fujiEventLogs += 1
                                     log("【カメラの変化(0xD212)】" + text)
@@ -641,6 +647,13 @@ final class PTPSession: @unchecked Sendable {
                         }
                     }
                     guard pollOK, !powerOff else { break }
+                    if config.listOnlyOnChange && fujiEventsOn && !fujiChanged {
+                        if !listSkipNoted {
+                            listSkipNoted = true
+                            log("【試し】写真の一覧は、カメラの変化(0xD212)が出たときだけ読みます")
+                        }
+                        break
+                    }
                     do {
                         let t0 = Date()
                         let h = try await transact(cmd, op: 0x1007, params: [0xFFFF_FFFF, 0, 0], timeout: config.pollTimeout)

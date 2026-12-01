@@ -7,6 +7,7 @@ struct SettingsView: View {
     @ObservedObject var store: PhotoStore
     @Environment(\.dismiss) private var dismiss
     @State private var confirmDelete = false
+    @AppStorage("listOnlyOnChange") private var listOnlyOnChange = true
 
     private var version: String {
         let v = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
@@ -52,6 +53,9 @@ struct SettingsView: View {
                     CopyButton("カメラの記録をコピー") { camera.copyLog() }
                     CopyButton("印刷の記録をコピー") { model.printer.copyLog() }
                     Text("カメラの電源スイッチを切ると、アプリが気づいて自分から会話を終えます(カメラの電源はすぐ落ちます)。20秒たつと、また自動でカメラを探します。")
+                        .font(.footnote).foregroundStyle(.secondary)
+                    Toggle("写真の一覧は、カメラに変化があったときだけ読む(試し)", isOn: $listOnlyOnChange)
+                    Text("撮ったあとに電源を切ってもカメラが落ちない件の試しです。オンは 0.20.5 の新しいやり方、オフはこれまでのやり方(2秒ごとに読む)です。切りかえたら、カメラとの接続をいったん切って、つなぎ直してください。")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
 
