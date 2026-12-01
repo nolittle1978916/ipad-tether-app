@@ -43,15 +43,16 @@ struct RootContent: View {
                 }
             }
             .safeAreaInset(edge: .top, spacing: 0) {
-                LowLevelBanner(model: model, printer: printer)
+                // カメラと Link+ の状態は、上の帯(ナビゲーションバー)ではなく、その下の専用の行に出す。
+                // 上の帯に入れると、入りきらないときに iPad が自動で隠してしまうため(0.20.2 で Link+ が出なかった)
+                VStack(spacing: 0) {
+                    StatusStrip(camera: camera, printer: printer)
+                    LowLevelBanner(model: model, printer: printer)
+                }
             }
             .navigationTitle("テザープリント")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItemGroup(placement: .topBarLeading) {
-                    CameraStatusPill(camera: camera)
-                    PrinterStatusPill(printer: printer)
-                }
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     if camera.isOn {
                         Button(role: .destructive) {

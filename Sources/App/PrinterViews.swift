@@ -207,3 +207,27 @@ struct ConfirmPrintButton: View {
         .disabled(printer.filmLeft == 0)
     }
 }
+
+/// 上の帯のすぐ下の行: 左にカメラの状態、その右に Link+ のフィルム残りと電池
+struct StatusStrip: View {
+    @ObservedObject var camera: CameraService
+    @ObservedObject var printer: PrintService
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) {
+                CameraStatusPill(camera: camera)
+                PrinterStatusPill(printer: printer)
+                Spacer(minLength: 0)
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                CameraStatusPill(camera: camera)
+                PrinterStatusPill(printer: printer)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .background(.bar)
+    }
+}

@@ -36,6 +36,12 @@ struct BrowserView: View {
                 actionBar
             }
         }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            VStack(spacing: 0) {
+                StatusStrip(camera: model.camera, printer: model.printer)
+                LowLevelBanner(model: model, printer: model.printer)
+            }
+        }
         .navigationTitle("写真を選ぶ")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
