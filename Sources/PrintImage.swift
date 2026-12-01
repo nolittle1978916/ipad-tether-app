@@ -95,7 +95,7 @@ enum PrintImage {
     static func prepareSheet(image: CGImage, mode: PrintMode) throws -> PreparedImage {
         guard let sheet = PrintColor.makeCompareSheet(from: image) else { throw PrintImageError.drawFailed }
         var p = try prepare(image: sheet, mode: mode, correction: .none)
-        p.note = "見比べシート(左上A=補正なし・右上B=弱・左下C=中・右下D=強。フィルムを横向き=厚い余白が右にすると、この並び)。" + p.note
+        p.note = "見比べシート(左上=補正なし・右上=弱・左下=中・右下=強。写真が正しい向きに見えるよう、フィルムを横向き=厚い余白が右にして見たときの並び。文字・枠なし)。" + p.note
         return p
     }
 

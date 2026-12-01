@@ -592,11 +592,17 @@ if let sheet = PrintColor.makeCompareSheet(from: photoCG) {
         let px = pixelAt(sheet, centres[i].0, centres[i].1)
         check(abs(Double(px.0) - expectedWhite[i]) <= 2, "コマ \(kind.letter)(\(kind.label)): 真っ白の四角の赤が約 \(Int(expectedWhite[i]))(実際 \(px.0))")
     }
-    // 各コマの左上に、黒い丸の印がある
+    // 文字・枠・すき間がない: コマの境目や四隅が、真っ白になっていない
+    let seams = [(0, 0), (799, 300), (800, 300), (400, 599), (400, 600), (799, 899), (800, 899), (1599, 1199), (0, 1199), (1599, 0)]
+    for (x, y) in seams {
+        let px = pixelAt(sheet, x, y)
+        check(!(px.0 > 250 && px.1 > 250 && px.2 > 250), "見比べシート: (\(x), \(y)) に白いすき間や枠がない(実際 \(px))")
+    }
+    // 各コマの左上の隅(印を付けていたあたり)は、写真のまま(黒い丸がない)
     for (i, kind) in PrintCorrection.sheetCells.enumerated() {
         let col = i % 2, row = i / 2
-        let px = pixelAt(sheet, col * 800 + 6 + 20 + 46 - 32, row * 600 + 6 + 20 + 46)
-        check(px.0 < 90 && px.1 < 90 && px.2 < 90, "コマ \(kind.letter): 左上に黒い丸の印がある(実際 \(px))")
+        let px = pixelAt(sheet, col * 800 + 40, row * 600 + 72)
+        check(px.2 > 40 || px.0 > 60, "コマ \(kind.label): 左上に文字や印がない(実際 \(px))")
     }
     if let jpeg = PrintImage.encodeBaseline420(sheet, quality: 0.9) { save("sheet_photo_view.jpg", jpeg) }
 } else {

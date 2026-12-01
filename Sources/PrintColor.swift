@@ -44,7 +44,7 @@ enum PrintCorrection: Int, CaseIterable, Identifiable {
         }
     }
 
-    /// 見比べシートで、各コマに付ける印
+    /// 画面や記録で呼ぶときの印(印刷した絵には入れない)
     var letter: String {
         switch self {
         case .none: return "A"
@@ -117,7 +117,7 @@ enum PrintColor {
     // MARK: 見比べシート
 
     /// 写真を、印刷と同じ切り取り(横長は 4:3、縦長は 3:4)にして、4つのコマに同じ絵を並べ、
-    /// 各コマに補正なし・弱・中・強をかけて、左上から A・B・C・D の印を付けた1枚の絵にする。
+    /// 各コマに補正なし(左上)・弱(右上)・中(左下)・強(右下)をかけた1枚の絵にする。文字・枠・すき間は入れない。
     /// 横長なら 1600×1200、縦長なら 1200×1600。
     static func makeCompareSheet(from img: CGImage) -> CGImage? {
         let w = img.width
@@ -145,27 +145,18 @@ enum PrintColor {
         sheet.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
         sheet.fill(CGRect(x: 0, y: 0, width: sheetW, height: sheetH))
 
-        let gap = 6
+        // コマのあいだに、すき間や枠や文字は入れない(NOLI さんの希望: 端まで目いっぱい、文字も枠もなし)。
+        // どのコマかは、位置で見分ける: 左上=補正なし、右上=弱、左下=中、右下=強
         for (i, kind) in PrintCorrection.sheetCells.enumerated() {
-            let inner = CGSize(width: cellW - 2 * gap, height: cellH - 2 * gap)
-            guard let c = CGContext(data: nil, width: Int(inner.width), height: Int(inner.height), bitsPerComponent: 8,
+            guard let c = CGContext(data: nil, width: cellW, height: cellH, bitsPerComponent: 8,
                                     bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
             c.interpolationQuality = .high
-            c.draw(cropped, in: CGRect(origin: .zero, size: inner))
+            c.draw(cropped, in: CGRect(x: 0, y: 0, width: cellW, height: cellH))
             apply(kind.params, ctx: c)
             guard let cell = c.makeImage() else { return nil }
             let col = i % 2
             let row = i / 2            // 0 が上の段
-            let x = col * cellW + gap
-            let y = sheetH - (row + 1) * cellH + gap   // 下から数える座標
-            sheet.draw(cell, in: CGRect(x: x, y: y, width: Int(inner.width), height: Int(inner.height)))
-            // 印(黒い丸に白い文字)を、各コマの左上に
-            let r: CGFloat = 46
-            let cx = CGFloat(x) + 20 + r
-            let cy = CGFloat(y) + inner.height - 20 - r
-            sheet.setFillColor(CGColor(red: 0, green: 0, blue: 0, alpha: 0.75))
-            sheet.fillEllipse(in: CGRect(x: cx - r, y: cy - r, width: 2 * r, height: 2 * r))
-            PrintImage.drawText(sheet, kind.letter, x: cx, y: cy, size: 62, color: CGColor(red: 1, green: 1, blue: 1, alpha: 1))
+            sheet.draw(cell, in: CGRect(x: col * cellW, y: sheetH - (row + 1) * cellH, width: cellW, height: cellH))
         }
         return sheet.makeImage()
     }
