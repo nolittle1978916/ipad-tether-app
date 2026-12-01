@@ -787,6 +787,58 @@ expectError("印刷中に「止める」", "disconnected") {
     _ = try client.run(.print(jpeg: simpleBytes, design: false))
 }
 
+section("色の表(3次元の表。純正の色の補正の再現に使う)")
+
+do {
+    let id17 = ColorLUT.identity(n: 17)
+    var worst = 0.0
+    for (r, g, b) in [(0.0, 0.0, 0.0), (255.0, 255.0, 255.0), (17.0, 200.0, 99.0), (128.0, 64.0, 250.0), (1.0, 254.0, 3.0)] {
+        let o = id17.map(r, g, b)
+        worst = max(worst, abs(o.0 - r), abs(o.1 - g), abs(o.2 - b))
+    }
+    check(worst < 0.01, "何も変えない表は、色を変えない(最大のずれ \(worst))")
+
+    // 全部を反転する表(255 から引く)。節のあいだも直線なので、どこでも 255-色 になるはず
+    var inv = [UInt8]()
+    for r in 0..<5 { for g in 0..<5 { for b in 0..<5 {
+        for v in [r, g, b] { inv.append(UInt8(255 - Int((Double(v) * 255.0 / 4.0).rounded()))) }
+    } } }
+    let lut = ColorLUT(n: 5, bytes: inv)
+    check(lut != nil, "5節の表を作れる")
+    if let lut = lut {
+        var w2 = 0.0
+        for (r, g, b) in [(0.0, 0.0, 0.0), (255.0, 255.0, 255.0), (30.0, 100.0, 200.0), (127.5, 63.0, 250.0)] {
+            let o = lut.map(r, g, b)
+            w2 = max(w2, abs(o.0 - (255 - r)), abs(o.1 - (255 - g)), abs(o.2 - (255 - b)))
+        }
+        check(w2 < 1.0, "反転の表は、節のあいだでも 255-色 になる(最大のずれ \(w2))")
+        let below = lut.map(-20, 300, 0)
+        check(abs(below.0 - 255) < 0.01 && abs(below.1 - 0) < 0.01, "範囲の外の値は端に丸められる")
+    }
+
+    check(ColorLUT(n: 3, bytes: [UInt8](repeating: 0, count: 10)) == nil, "大きさの合わない表は受け付けない")
+    check(ColorLUT(base64: "これは表ではない", n: 17) == nil, "文字として読めない表は受け付けない")
+    let b64 = Data((0..<(3 * 3 * 3 * 3)).map { UInt8($0 * 3) }).base64EncodedString()
+    check(ColorLUT(base64: b64, n: 3) != nil, "文字(base64)から表を読める")
+
+    // 画像への当てはめ: 4×2 の画像で、反転の表を当てる
+    if let lut = lut {
+        var px: [UInt8] = []
+        let samples: [(UInt8, UInt8, UInt8)] = [(0, 0, 0), (255, 255, 255), (10, 20, 30), (200, 100, 50),
+                                                 (255, 0, 0), (0, 255, 0), (0, 0, 255), (128, 128, 128)]
+        for s in samples { px += [s.0, s.1, s.2, 255] }
+        px.withUnsafeMutableBufferPointer { buf in
+            PrintColor.apply(lut: lut, rgbx: buf.baseAddress!, width: 4, height: 2, bytesPerRow: 16)
+        }
+        var bad = 0
+        for (i, s) in samples.enumerated() {
+            if abs(Int(px[i * 4]) - (255 - Int(s.0))) > 1 || abs(Int(px[i * 4 + 1]) - (255 - Int(s.1))) > 1
+                || abs(Int(px[i * 4 + 2]) - (255 - Int(s.2))) > 1 || px[i * 4 + 3] != 255 { bad += 1 }
+        }
+        check(bad == 0, "画像に表を当てると、全部の点が反転する(外れた点 \(bad) 個。4つ目の値は変えない)")
+    }
+}
+
 print("")
 if failures.isEmpty {
     print("すべて合格しました")
