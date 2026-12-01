@@ -111,18 +111,10 @@ jobs:
           name: TetherPractice-ipa
           path: TetherPractice.ipa
 
-  screens:
-    # 画面の写し: クラウドの iPad mini(シミュレーター)で、全部の画面を縦・横で写す(ボタンや文字の切れを確かめるため)
-    runs-on: macos-26
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: Install XcodeGen and generate the project
-        run: |
-          brew install xcodegen
-          xcodegen generate
-
+      # 画面の写し(同じ Mac で続けて行う。Mac が混んでいて、2台目が回ってこないことがあるため)
       - name: Build for the simulator (Debug, with the screen-shot helper)
+        if: ${{ !cancelled() }}
+        continue-on-error: true
         run: |
           xcodebuild build \
             -project TetherPractice.xcodeproj \
@@ -134,6 +126,8 @@ jobs:
             CODE_SIGNING_ALLOWED=NO | tail -20
 
       - name: Start an iPad mini simulator
+        if: ${{ !cancelled() }}
+        continue-on-error: true
         run: |
           xcrun simctl list devicetypes | grep -i ipad
           xcrun simctl list runtimes
@@ -149,6 +143,8 @@ jobs:
           xcrun simctl install "$UDID" build/Build/Products/Debug-iphonesimulator/TetherPractice.app
 
       - name: Take screen shots
+        if: ${{ !cancelled() }}
+        continue-on-error: true
         run: |
           mkdir -p screens
           for o in portrait landscape; do

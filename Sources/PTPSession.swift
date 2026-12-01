@@ -135,6 +135,7 @@ final class PTPLink: @unchecked Sendable {
 ///  4. カメラの情報を読む(GetDeviceInfo)。ライブビューの手がかりも探す。
 ///  5. 撮影を待つ。通知(ObjectAdded など)がきたら、または定期的な確認で新しい写真が見つかったら、JPEG を受け取る。
 final class PTPSession: @unchecked Sendable {
+    nonisolated(unsafe) static var propertyListLogged = false
     struct Config {
         var host: String
         var port: UInt16 = 15740
@@ -477,7 +478,13 @@ final class PTPSession: @unchecked Sendable {
                     log("カメラ: \(d.manufacturer) \(d.model)、バージョン \(d.deviceVersion)")
                     log("対応している命令(\(d.operations.count)個): " + PTPNames.hex16List(d.operations))
                     log("対応している通知(\(d.events.count)個): " + PTPNames.hex16List(d.events))
-                    log("対応している設定項目(\(d.properties.count)個): " + PTPNames.hex16List(d.properties))
+                    // 長い一覧は、アプリを開いて最初の1回だけ記録する(記録をコピーして送るときに長くなりすぎないように)
+                    if PTPSession.propertyListLogged {
+                        log("対応している設定項目: \(d.properties.count)個(一覧は最初の接続のときに記録済み)")
+                    } else {
+                        PTPSession.propertyListLogged = true
+                        log("対応している設定項目(\(d.properties.count)個): " + PTPNames.hex16List(d.properties))
+                    }
                     log("画像の形式: " + PTPNames.hex16List(d.imageFormats))
                 } catch {
                     log("カメラの情報を読み取れませんでした(\(error)): " + PTPNames.hexBytes(infoRes.data, limit: 64))
