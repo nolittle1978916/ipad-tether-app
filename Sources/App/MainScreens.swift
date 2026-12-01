@@ -103,10 +103,12 @@ struct RootContent: View {
         .sheet(item: $model.cropTarget) { p in
             CropView(photo: p)
                 .environmentObject(model)
+                .largeSheet()
         }
         .sheet(isPresented: $model.showConfirm) {
             ConfirmPrintView(ids: model.pendingPrint)
                 .environmentObject(model)
+                .largeSheet()
         }
         .sheet(isPresented: $model.showSettings) {
             SettingsView(model: model, camera: camera, store: store)
@@ -326,6 +328,18 @@ struct PrintProgressView: View {
         case .failed: return "印刷できませんでした"
         case .stopped: return "止めました"
         default: return "印刷中"
+        }
+    }
+}
+
+extension View {
+    /// iPad で窓を大きめ(画面いっぱいに近い大きさ)にする。写真とボタンが窓に収まるように
+    @ViewBuilder
+    func largeSheet() -> some View {
+        if #available(iOS 18.0, *) {
+            self.presentationSizing(.page)
+        } else {
+            self
         }
     }
 }

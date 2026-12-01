@@ -222,6 +222,7 @@ struct CropView: View {
                 .padding(.horizontal, 20)
                 .padding(.bottom, 16)
             }
+            .padding(.top, 8)
             .navigationTitle("切り抜き")
             .navigationBarTitleDisplayMode(.inline)
         }
@@ -261,31 +262,44 @@ struct ConfirmPrintView: View {
 
     private var photos: [StoredPhoto] { ids.compactMap { model.store.photo(id: $0) } }
 
+    // 窓に入りきらないと、見出しが上の題名に重なり、下のボタンが切れる(0.20.3 の実機で起きた)。
+    // そのため、中身は上下にスクロールできるようにし、ボタンは窓の下にいつも見えるように固定する。
     var body: some View {
         NavigationStack {
-            VStack(spacing: 18) {
-                NewPhotoBanner()
-                Text("\(model.printMode.label) で \(photos.count) 枚印刷します")
-                    .font(.title.bold())
-                Text("フィルムを \(photos.count) 枚使います(1枚約120円、合わせて約 \(photos.count * 120) 円)。黄色の点線の中が印刷されます。")
-                    .font(.title3)
-                    .multilineTextAlignment(.center)
-                ConfirmLevelsView(printer: model.printer, count: photos.count)
-                ScrollView(.horizontal) {
-                    HStack(spacing: 16) {
-                        ForEach(Array(photos.enumerated()), id: \.element.id) { i, p in
-                            VStack(spacing: 6) {
-                                PhotoImage(photo: p, url: model.store.url(for: p), maxPixel: 1000)
-                                    .frame(width: photos.count == 1 ? 520 : 300, height: photos.count == 1 ? 400 : 240)
-                                if photos.count > 1 {
-                                    Text("\(i + 1) 枚目").font(.headline)
+            ScrollView {
+                VStack(spacing: 16) {
+                    NewPhotoBanner()
+                    Text("\(model.printMode.label) で \(photos.count) 枚印刷します")
+                        .font(.title2.bold())
+                        .multilineTextAlignment(.center)
+                    Text("フィルムを \(photos.count) 枚使います(1枚約120円、合わせて約 \(photos.count * 120) 円)。黄色の点線の中が印刷されます。")
+                        .font(.body)
+                        .multilineTextAlignment(.center)
+                    ConfirmLevelsView(printer: model.printer, count: photos.count)
+                    if photos.count == 1, let p = photos.first {
+                        PhotoImage(photo: p, url: model.store.url(for: p), maxPixel: 1000)
+                            .aspectRatio(CGFloat(max(p.width, 1)) / CGFloat(max(p.height, 1)), contentMode: .fit)
+                            .frame(maxWidth: 520, maxHeight: 320)
+                    } else {
+                        ScrollView(.horizontal) {
+                            HStack(spacing: 16) {
+                                ForEach(Array(photos.enumerated()), id: \.element.id) { i, p in
+                                    VStack(spacing: 6) {
+                                        PhotoImage(photo: p, url: model.store.url(for: p), maxPixel: 800)
+                                            .frame(width: 240, height: 180)
+                                        Text("\(i + 1) 枚目").font(.headline)
+                                    }
                                 }
                             }
+                            .padding(.horizontal, 4)
                         }
                     }
-                    .padding(.horizontal, 20)
                 }
-                .frame(maxHeight: 440)
+                .padding(.horizontal, 20)
+                .padding(.vertical, 16)
+                .frame(maxWidth: .infinity)
+            }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
                 HStack(spacing: 14) {
                     Button("やめる") { dismiss() }
                         .buttonStyle(BigButtonStyle())
@@ -293,9 +307,10 @@ struct ConfirmPrintView: View {
                 }
                 .frame(maxWidth: 560)
                 .padding(.horizontal, 20)
-                Spacer(minLength: 0)
+                .padding(.vertical, 12)
+                .frame(maxWidth: .infinity)
+                .background(.bar)
             }
-            .padding(.top, 20)
             .navigationTitle("印刷の確認")
             .navigationBarTitleDisplayMode(.inline)
         }
