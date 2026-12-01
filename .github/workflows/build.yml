@@ -152,9 +152,16 @@ jobs:
         run: |
           mkdir -p screens
           for o in portrait landscape; do
+            if [ "$o" = landscape ]; then
+              # シミュレーターの画面を出して、横向きに回す(⌘ + 左矢印)
+              open -a Simulator --args -CurrentDeviceUDID "$UDID" || true
+              sleep 8
+              osascript -e 'tell application "Simulator" to activate' -e 'delay 1' -e 'tell application "System Events" to key code 123 using command down' || echo "rotate failed"
+              sleep 4
+            fi
             for s in waiting off last last-portrait-photo last-low browser crop confirm1 confirm3 settings printing printfail; do
               xcrun simctl terminate "$UDID" dev.ipadtether.practice 2>/dev/null || true
-              if [ "$o" = landscape ]; then xcrun simctl launch "$UDID" dev.ipadtether.practice -uiShot "$s" -landscape; else xcrun simctl launch "$UDID" dev.ipadtether.practice -uiShot "$s"; fi
+              xcrun simctl launch "$UDID" dev.ipadtether.practice -uiShot "$s"
               sleep 6
               xcrun simctl io "$UDID" screenshot "screens/$o-$s.png"
             done

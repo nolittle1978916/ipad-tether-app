@@ -115,6 +115,7 @@ struct RootContent: View {
         .sheet(isPresented: $model.showSettings) {
             SettingsView(model: model, camera: camera, store: store)
                 .environmentObject(model)
+                .largeSheet()
         }
         .animation(.easeInOut(duration: 0.2), value: model.newArrivals.count)
     }

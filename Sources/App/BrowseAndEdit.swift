@@ -284,17 +284,15 @@ struct ConfirmPrintView: View {
                             .aspectRatio(CGFloat(max(p.width, 1)) / CGFloat(max(p.height, 1)), contentMode: .fit)
                             .frame(maxWidth: 520, maxHeight: 320)
                     } else {
-                        ScrollView(.horizontal) {
-                            HStack(spacing: 16) {
-                                ForEach(Array(photos.enumerated()), id: \.element.id) { i, p in
-                                    VStack(spacing: 6) {
-                                        PhotoImage(photo: p, url: model.store.url(for: p), maxPixel: 800)
-                                            .frame(width: 240, height: 180)
-                                        Text("\(i + 1) 枚目").font(.headline)
-                                    }
+                        // 何枚でも全部が見えるように、入りきらない分は次の行に並べる(0.20.5 の画面の写しで、3枚目が右に切れていた)
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 200, maximum: 260), spacing: 16)], spacing: 16) {
+                            ForEach(Array(photos.enumerated()), id: \.element.id) { i, p in
+                                VStack(spacing: 6) {
+                                    PhotoImage(photo: p, url: model.store.url(for: p), maxPixel: 800)
+                                        .frame(height: 170)
+                                    Text("\(i + 1) 枚目").font(.headline)
                                 }
                             }
-                            .padding(.horizontal, 4)
                         }
                     }
                 }

@@ -20,12 +20,6 @@ enum UIShotFlag {
     static func setUp(_ model: AppModel) {
         #if DEBUG
         guard let s = scene else { return }
-        let landscape = ProcessInfo.processInfo.arguments.contains("-landscape")
-        if let ws = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first {
-            ws.requestGeometryUpdate(.iOS(interfaceOrientations: landscape ? .landscapeRight : .portrait)) { err in
-                print("UISHOT rotate error: \(err)")
-            }
-        }
         if model.store.photos.count < 3 {
             let sizes = [CGSize(width: 1600, height: 1200), CGSize(width: 1200, height: 1600), CGSize(width: 1600, height: 1067)]
             let colors: [UIColor] = [.systemTeal, .systemOrange, .systemPurple]
