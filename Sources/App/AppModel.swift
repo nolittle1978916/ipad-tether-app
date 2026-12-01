@@ -37,8 +37,9 @@ final class AppModel: ObservableObject {
     @Published var simpleMode = UserDefaults.standard.bool(forKey: "simpleMode") {
         didSet { UserDefaults.standard.set(simpleMode, forKey: "simpleMode") }
     }
-    @Published var correctionRaw = UserDefaults.standard.integer(forKey: "correction") {
-        didSet { UserDefaults.standard.set(correctionRaw, forKey: "correction") }
+    /// 色の補正。保存の名前を変えた(前の版の「弱・中・強」の保存値を、そのまま読まないため)。まだ選んでいなければ「純正ふう」
+    @Published var correctionRaw = UserDefaults.standard.object(forKey: "correctionV2") as? Int ?? PrintCorrection.official.rawValue {
+        didSet { UserDefaults.standard.set(correctionRaw, forKey: "correctionV2") }
     }
 
     private var lastTouch = Date()
@@ -134,7 +135,7 @@ final class AppModel: ObservableObject {
         }
         guard !jobs.isEmpty else { return }
         printer.mode = printMode
-        printer.correction = PrintCorrection(rawValue: correctionRaw) ?? .none
+        printer.correction = PrintCorrection(rawValue: correctionRaw) ?? .official
         printer.start(jobs)
     }
 

@@ -476,7 +476,7 @@ for (name, cell, smooth) in [("やわらかい細かい模様(葉っぱ程度)",
 section("4) にせのプリンターとの会話(フィルムは使わない)")
 
 // ---------------------------------------------------------------------------
-section("色の補正(テスト12): 補正なし・弱・中・強と、4つ並べて見比べるシート")
+section("色の補正(テスト12): 純正ふう(公式アプリの色の変え方を測った表)")
 
 /// 画像の (x, y) の色。(0, 0) は左上
 func pixelAt(_ img: CGImage, _ x: Int, _ y: Int) -> (Int, Int, Int) {
@@ -504,138 +504,96 @@ func makeGradientPhoto(w: Int, h: Int) -> CGImage {
     return c.makeImage()!
 }
 
-/// JPEG の平均の明るさ(0〜255)
-func meanBrightness(_ jpeg: Data) -> Double {
-    guard let img = PrintImage.decode(jpeg, maxPixel: 4000) else { return -1 }
-    var px = [UInt8](repeating: 0, count: 64 * 64 * 4)
-    px.withUnsafeMutableBytes { buf in
-        let c = CGContext(data: buf.baseAddress, width: 64, height: 64, bitsPerComponent: 8, bytesPerRow: 256,
-                          space: PrintImage.srgb, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
-        c.interpolationQuality = .high
-        c.draw(img, in: CGRect(x: 0, y: 0, width: 64, height: 64))
-    }
-    var sum = 0.0
-    for i in 0..<(64 * 64) { sum += (Double(px[i * 4]) + Double(px[i * 4 + 1]) + Double(px[i * 4 + 2])) / 3.0 }
-    return sum / Double(64 * 64)
+// 1) 色の表を読み込めたか
+check(OfficialLook.isLoaded && OfficialLook.lut.n == 17, "純正ふうの色の表(17×17×17)を読み込めた")
+
+/// 純正ふうの表で変えた色(整数)
+func official(_ r: Double, _ g: Double, _ b: Double) -> (Int, Int, Int) {
+    let o = OfficialLook.lut.map(r, g, b)
+    return (Int(o.0.rounded()), Int(o.1.rounded()), Int(o.2.rounded()))
+}
+func near(_ a: (Int, Int, Int), _ b: (Int, Int, Int), _ tol: Int) -> Bool {
+    abs(a.0 - b.0) <= tol && abs(a.1 - b.1) <= tol && abs(a.2 - b.2) <= tol
 }
 
-// 1) 明るいほうを縮める曲線
-for kind in [PrintCorrection.weak, .medium, .strong] {
-    let p = kind.params
-    let lut = PrintColor.toneCurve(p)
-    var monotone = true
-    for i in 1..<256 where lut[i] < lut[i - 1] - 1e-12 { monotone = false }
-    check(monotone, "「\(kind.label)」の明るさの曲線は、明るくなるほど下がらない")
-    check(abs(lut[0]) < 1e-9, "「\(kind.label)」: 真っ黒は真っ黒のまま")
-    check(abs(lut[255] - p.white) < 1e-9, "「\(kind.label)」: 真っ白は \(p.white) まで下がる")
-    let kneeIdx = Int(p.knee * 255.0)
-    check(abs(lut[kneeIdx - 5] - Double(kneeIdx - 5) / 255.0) < 1e-9, "「\(kind.label)」: 縮め始める位置より暗い所は変わらない")
+// 2) 公式アプリの印刷で実測した色との一致(NOLI さんの色の表の記録。実測は 0〜255 の整数の中央値)
+//    入力 → 実測。表の節のあいだは直線で補うので、数段階のずれは出る(許す幅 6)
+let measured: [((Double, Double, Double), (Int, Int, Int), String)] = [
+    ((0, 0, 0), (0, 0, 0), "真っ黒"),
+    ((255, 255, 255), (255, 255, 255), "真っ白"),
+    ((123, 123, 123), (114, 116, 113), "灰色 123"),
+    ((197, 197, 197), (167, 180, 163), "灰色 197"),
+    ((247, 247, 247), (234, 238, 221), "灰色 247"),
+    ((255, 0, 0), (253, 29, 1), "赤 255"),
+    ((0, 255, 0), (65, 254, 46), "緑 255"),
+    ((0, 0, 255), (1, 39, 238), "青 255"),
+]
+for (input, expected, name) in measured {
+    let got = official(input.0, input.1, input.2)
+    check(near(got, expected, 6), "実測との一致: \(name) → 実測 \(expected)(表 \(got))")
 }
-check(PrintColor.toneCurve(.identity).enumerated().allSatisfy { abs($0.element - Double($0.offset) / 255.0) < 1e-12 }, "補正なしの曲線は、何も変えない")
 
-// 2) 1画素ずつの確認
-func correct(_ p: ColorParams, _ r: UInt8, _ g: UInt8, _ b: UInt8) -> (Int, Int, Int) {
-    var px: [UInt8] = [r, g, b, 255]
-    px.withUnsafeMutableBufferPointer { buf in
-        PrintColor.apply(p, rgbx: buf.baseAddress!, width: 1, height: 1, bytesPerRow: 4)
-    }
-    return (Int(px[0]), Int(px[1]), Int(px[2]))
+// 3) 作った表を、別の計算(Python)で当てはめた結果との一致。読み込み・並び順・補間の間違いを見つける(許す幅 2)
+let reference: [((Double, Double, Double), (Int, Int, Int))] = [
+    ((10, 10, 10), (21, 26, 19)), ((25, 25, 25), (42, 51, 40)), ((128, 128, 128), (119, 122, 116)),
+    ((200, 50, 30), (219, 31, 23)), ((30, 200, 60), (25, 245, 19)), ((60, 90, 220), (51, 51, 240)),
+    ((77, 107, 64), (71, 144, 44)), ((180, 140, 100), (179, 140, 84)), ((255, 0, 255), (214, 0, 214)),
+]
+for (input, expected) in reference {
+    let got = official(input.0, input.1, input.2)
+    check(near(got, expected, 2), "別の計算との一致: \(input) → \(expected)(表 \(got))")
 }
-let strongP = PrintCorrection.strong.params
-check(correct(.identity, 12, 200, 99) == (12, 200, 99), "補正なし: 色は1つも変わらない")
-check(correct(strongP, 0, 0, 0) == (0, 0, 0), "強: 真っ黒は真っ黒のまま")
-let whiteStrong = correct(strongP, 255, 255, 255)
-check(abs(whiteStrong.0 - 194) <= 1 && whiteStrong.0 == whiteStrong.2 && whiteStrong.1 >= whiteStrong.0 && whiteStrong.1 - whiteStrong.0 <= 8,
-      "強: 真っ白は約194に下がる(緑だけ少し高い・差は8以内): 実際 \(whiteStrong)")
-let satOnly = ColorParams(knee: 1.0, white: 1.0, saturation: 1.5, greenLift: 0)
-check(correct(satOnly, 100, 100, 100) == (100, 100, 100), "色の濃さだけ上げても、灰色は灰色のまま")
-let before = (200, 100, 50)
-let after = correct(satOnly, 200, 100, 50)
-check((after.0 - after.2) > (before.0 - before.2), "色の濃さを上げると、色の差が広がる: \(before) → \(after)")
-check(correct(satOnly, 255, 0, 0).0 == 255 && correct(satOnly, 255, 0, 0).1 == 0, "濃くしても、255 をこえず 0 を下回らない")
-let midGrey = correct(strongP, 128, 128, 128)
-check(midGrey.1 > midGrey.0 && midGrey.1 - midGrey.0 <= 12, "強: 中くらいの灰色は、緑が少しだけ高くなる: \(midGrey)")
 
-// 3) 写真のような絵に、弱・中・強をかけて、印刷用の画像をつくる
+// 4) 向きの確認(純正の特徴): 暗い所は持ち上がり、明るい灰色は少し下がり、緑っぽい色は緑が強くなる
+let dark = official(25, 25, 25)
+check(dark.0 > 35 && dark.1 > 35 && dark.2 > 35, "暗い灰色(25)は持ち上がる: \(dark)")
+let bright = official(222, 222, 222)
+check(bright.0 < 205 && bright.1 < 210 && bright.2 < 195, "明るい灰色(222)は少し下がる: \(bright)")
+let leafy = official(77, 107, 64)
+check(leafy.1 - 107 >= 20 && leafy.2 < 64, "緑っぽい色(77,107,64)は、緑が強く青が弱くなる: \(leafy)")
+var monotoneGrey = true
+var prev = (0, 0, 0)
+for v in stride(from: 0, through: 255, by: 5) {
+    let o = official(Double(v), Double(v), Double(v))
+    if o.0 < prev.0 - 2 || o.1 < prev.1 - 2 || o.2 < prev.2 - 2 { monotoneGrey = false }
+    prev = o
+}
+check(monotoneGrey, "灰色の段は、明るくなるほど、赤・緑・青のどれも下がらない")
+
+// 5) 画像に当てはめる(印刷用の画像づくり)
 let photoCG = makeGradientPhoto(w: 1600, h: 1200)
 let photoJPEG = PrintImage.encodeBaseline420(photoCG, quality: 0.95)!
-var brightness: [Double] = []
-for kind in [PrintCorrection.none, .weak, .medium, .strong] {
-    for mode in [PrintMode.simple, .design] {
-        if let prep = try? PrintImage.prepare(source: photoJPEG, mode: mode, correction: kind) {
-            let info = PrintImage.parseJPEG([UInt8](prep.jpeg))
-            check(info?.width == mode.width && info?.height == mode.height && info?.isBaseline == true && info?.is420 == true
-                  && prep.jpeg.count <= mode.sizeCap,
-                  "「\(kind.label)」\(mode.label): 大きさ・標準 JPEG・4:2:0・上限内(\(prep.jpeg.count) バイト)")
-            if mode == .design { brightness.append(meanBrightness(prep.jpeg)) }
-        } else {
-            check(false, "「\(kind.label)」\(mode.label): 画像がつくれない")
+for mode in [PrintMode.simple, .design] {
+    if let prep = try? PrintImage.prepare(source: photoJPEG, mode: mode, correction: .official),
+       let none = try? PrintImage.prepare(source: photoJPEG, mode: mode, correction: .none) {
+        let info = PrintImage.parseJPEG([UInt8](prep.jpeg))
+        check(info?.width == mode.width && info?.height == mode.height && info?.isBaseline == true && info?.is420 == true
+              && prep.jpeg.count <= mode.sizeCap && prep.note.contains("純正ふう"),
+              "純正ふう \(mode.label): 大きさ・標準 JPEG・4:2:0・上限内(\(prep.jpeg.count) バイト)")
+        check(prep.jpeg != none.jpeg, "純正ふう \(mode.label): 補正なしとは違う画像になる")
+        if let img = PrintImage.decode(prep.jpeg, maxPixel: 4000) {
+            // 真っ白の四角は、純正でも真っ白のまま(中央。右に90度回しても中央は同じ)
+            let c = pixelAt(img, img.width / 2, img.height / 2)
+            check(c.0 >= 250 && c.1 >= 250 && c.2 >= 250, "純正ふう \(mode.label): 真っ白の四角は真っ白のまま(実際 \(c))")
         }
+        save("official_photo_\(mode == .simple ? "simple" : "design").jpg", prep.jpeg)
+    } else {
+        check(false, "純正ふう \(mode.label): 画像がつくれない")
     }
 }
-check(brightness.count == 4 && brightness[0] >= brightness[1] - 0.3 && brightness[1] >= brightness[2] - 0.3
-      && brightness[2] >= brightness[3] - 0.3 && brightness[0] - brightness[3] >= 3,
-      "強さが増すほど、全体は少し暗くなる(補正なし ≥ 弱 ≥ 中 ≥ 強): " + brightness.map { String(format: "%.1f", $0) }.joined(separator: " → "))
 if let none1 = try? PrintImage.prepare(source: photoJPEG, mode: .design),
    let none2 = try? PrintImage.prepare(source: photoJPEG, mode: .design, correction: .none) {
     check(none1.jpeg == none2.jpeg, "補正の指定をしないときは、補正なしと完全に同じ画像")
 }
-if let weak = try? PrintImage.prepare(source: photoJPEG, mode: .design, correction: .weak) { save("corr_weak_design.jpg", weak.jpeg) }
-if let strong = try? PrintImage.prepare(source: photoJPEG, mode: .design, correction: .strong) { save("corr_strong_design.jpg", strong.jpeg) }
+if let prep = try? PrintImage.prepare(source: chart, mode: .design, correction: .official) { save("official_chart_design.jpg", prep.jpeg) }
 
-// 4) 見比べシート(横長): 左上 A・右上 B・左下 C・右下 D に、補正なし・弱・中・強
-if let sheet = PrintColor.makeCompareSheet(from: photoCG) {
-    check(sheet.width == 1600 && sheet.height == 1200, "見比べシート(横長)は 1600×1200(実際 \(sheet.width)×\(sheet.height))")
-    let expectedWhite = [255.0, 255.0 * 0.92, 255.0 * 0.84, 255.0 * 0.76]
-    let centres = [(400, 300), (1200, 300), (400, 900), (1200, 900)]
-    for (i, kind) in PrintCorrection.sheetCells.enumerated() {
-        let px = pixelAt(sheet, centres[i].0, centres[i].1)
-        check(abs(Double(px.0) - expectedWhite[i]) <= 2, "コマ \(kind.letter)(\(kind.label)): 真っ白の四角の赤が約 \(Int(expectedWhite[i]))(実際 \(px.0))")
-    }
-    // 文字・枠・すき間がない: コマの境目や四隅が、真っ白になっていない
-    let seams = [(0, 0), (799, 300), (800, 300), (400, 599), (400, 600), (799, 899), (800, 899), (1599, 1199), (0, 1199), (1599, 0)]
-    for (x, y) in seams {
-        let px = pixelAt(sheet, x, y)
-        check(!(px.0 > 250 && px.1 > 250 && px.2 > 250), "見比べシート: (\(x), \(y)) に白いすき間や枠がない(実際 \(px))")
-    }
-    // 各コマの左上の隅(印を付けていたあたり)は、写真のまま(黒い丸がない)
-    for (i, kind) in PrintCorrection.sheetCells.enumerated() {
-        let col = i % 2, row = i / 2
-        let px = pixelAt(sheet, col * 800 + 40, row * 600 + 72)
-        check(px.2 > 40 || px.0 > 60, "コマ \(kind.label): 左上に文字や印がない(実際 \(px))")
-    }
-    if let jpeg = PrintImage.encodeBaseline420(sheet, quality: 0.9) { save("sheet_photo_view.jpg", jpeg) }
-} else {
-    check(false, "見比べシート(横長)がつくれない")
-}
-
-// 5) 見比べシートを、印刷用の画像にする(シンプル・Design Print)
-for mode in [PrintMode.simple, .design] {
-    if let prep = try? PrintImage.prepare(source: photoJPEG, mode: mode, correction: .sheet) {
-        let info = PrintImage.parseJPEG([UInt8](prep.jpeg))
-        check(info?.width == mode.width && info?.height == mode.height && info?.isBaseline == true && info?.is420 == true
-              && prep.jpeg.count <= mode.sizeCap && prep.note.contains("見比べシート"),
-              "見比べシート \(mode.label): 大きさ・標準 JPEG・4:2:0・上限内(\(prep.jpeg.count) バイト)")
-        save("sheet_photo_\(mode == .simple ? "simple" : "design").jpg", prep.jpeg)
-    } else {
-        check(false, "見比べシート \(mode.label): 画像がつくれない")
-    }
-}
-if let prep = try? PrintImage.prepare(source: chart, mode: .design, correction: .sheet) { save("sheet_chart_design.jpg", prep.jpeg) }
-
-// 6) 縦長の写真でも、見比べシートは縦長(1200×1600)になる
-let portraitCG = makeGradientPhoto(w: 1200, h: 1600)
-if let sheetP = PrintColor.makeCompareSheet(from: portraitCG) {
-    check(sheetP.width == 1200 && sheetP.height == 1600, "見比べシート(縦長)は 1200×1600(実際 \(sheetP.width)×\(sheetP.height))")
-} else {
-    check(false, "見比べシート(縦長)がつくれない")
-}
-if let portraitJPEG = PrintImage.encodeBaseline420(portraitCG, quality: 0.95),
-   let prep = try? PrintImage.prepare(source: portraitJPEG, mode: .design, correction: .sheet) {
+// 6) 縦長の写真でも使える
+if let portraitJPEG = PrintImage.encodeBaseline420(makeGradientPhoto(w: 1200, h: 1600), quality: 0.95),
+   let prep = try? PrintImage.prepare(source: portraitJPEG, mode: .design, correction: .official) {
     let info = PrintImage.parseJPEG([UInt8](prep.jpeg))
-    check(info?.width == 600 && info?.height == 1600 && prep.jpeg.count <= PrintMode.design.sizeCap, "見比べシート(縦長)を Design Print 用にできる(\(prep.jpeg.count) バイト)")
+    check(info?.width == 600 && info?.height == 1600 && prep.jpeg.count <= PrintMode.design.sizeCap, "純正ふう: 縦長の写真を Design Print 用にできる(\(prep.jpeg.count) バイト)")
 }
-check((try? PrintImage.prepare(source: Data([1, 2, 3]), mode: .design, correction: .sheet)) == nil, "画像でないデータは、見比べシートでも断る")
+check((try? PrintImage.prepare(source: Data([1, 2, 3]), mode: .design, correction: .official)) == nil, "画像でないデータは、純正ふうでも断る")
 
 let simpleBytes = [UInt8](simpleP.jpeg)
 let designBytes = [UInt8](designP.jpeg)
@@ -786,6 +744,59 @@ expectError("印刷中に「止める」", "disconnected") {
     DispatchQueue.global().asyncAfter(deadline: .now() + 0.4) { client.abort("止めるボタン") }
     _ = try client.run(.print(jpeg: simpleBytes, design: false))
 }
+
+section("色の表(3次元の表。純正の色の補正の再現に使う)")
+
+do {
+    let id17 = ColorLUT.identity(n: 17)
+    var worst = 0.0
+    for (r, g, b) in [(0.0, 0.0, 0.0), (255.0, 255.0, 255.0), (17.0, 200.0, 99.0), (128.0, 64.0, 250.0), (1.0, 254.0, 3.0)] {
+        let o = id17.map(r, g, b)
+        worst = max(worst, abs(o.0 - r), abs(o.1 - g), abs(o.2 - b))
+    }
+    check(worst < 0.6, "何も変えない表は、色をほぼ変えない(節の値を整数にまるめるので 0.5 未満のずれは出る。最大のずれ \(worst))")
+
+    // 全部を反転する表(255 から引く)。節のあいだも直線なので、どこでも 255-色 になるはず
+    var inv = [UInt8]()
+    for r in 0..<5 { for g in 0..<5 { for b in 0..<5 {
+        for v in [r, g, b] { inv.append(UInt8(255 - Int((Double(v) * 255.0 / 4.0).rounded()))) }
+    } } }
+    let lut = ColorLUT(n: 5, bytes: inv)
+    check(lut != nil, "5節の表を作れる")
+    if let lut = lut {
+        var w2 = 0.0
+        for (r, g, b) in [(0.0, 0.0, 0.0), (255.0, 255.0, 255.0), (30.0, 100.0, 200.0), (127.5, 63.0, 250.0)] {
+            let o = lut.map(r, g, b)
+            w2 = max(w2, abs(o.0 - (255 - r)), abs(o.1 - (255 - g)), abs(o.2 - (255 - b)))
+        }
+        check(w2 < 1.0, "反転の表は、節のあいだでも 255-色 になる(最大のずれ \(w2))")
+        let below = lut.map(-20, 300, 0)
+        check(abs(below.0 - 255) < 0.01 && abs(below.1 - 0) < 0.01, "範囲の外の値は端に丸められる")
+    }
+
+    check(ColorLUT(n: 3, bytes: [UInt8](repeating: 0, count: 10)) == nil, "大きさの合わない表は受け付けない")
+    check(ColorLUT(base64: "これは表ではない", n: 17) == nil, "文字として読めない表は受け付けない")
+    let b64 = Data((0..<(3 * 3 * 3 * 3)).map { UInt8($0 * 3) }).base64EncodedString()
+    check(ColorLUT(base64: b64, n: 3) != nil, "文字(base64)から表を読める")
+
+    // 画像への当てはめ: 4×2 の画像で、反転の表を当てる
+    if let lut = lut {
+        var px: [UInt8] = []
+        let samples: [(UInt8, UInt8, UInt8)] = [(0, 0, 0), (255, 255, 255), (10, 20, 30), (200, 100, 50),
+                                                 (255, 0, 0), (0, 255, 0), (0, 0, 255), (128, 128, 128)]
+        for s in samples { px += [s.0, s.1, s.2, 255] }
+        px.withUnsafeMutableBufferPointer { buf in
+            PrintColor.apply(lut: lut, rgbx: buf.baseAddress!, width: 4, height: 2, bytesPerRow: 16)
+        }
+        var bad = 0
+        for (i, s) in samples.enumerated() {
+            if abs(Int(px[i * 4]) - (255 - Int(s.0))) > 1 || abs(Int(px[i * 4 + 1]) - (255 - Int(s.1))) > 1
+                || abs(Int(px[i * 4 + 2]) - (255 - Int(s.2))) > 1 || px[i * 4 + 3] != 255 { bad += 1 }
+        }
+        check(bad == 0, "画像に表を当てると、全部の点が反転する(外れた点 \(bad) 個。4つ目の値は変えない)")
+    }
+}
+
 
 print("")
 if failures.isEmpty {

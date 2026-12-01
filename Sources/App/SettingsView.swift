@@ -19,12 +19,10 @@ struct SettingsView: View {
             Form {
                 Section("印刷") {
                     Picker("色の補正", selection: $model.correctionRaw) {
+                        Text("純正ふう").tag(PrintCorrection.official.rawValue)
                         Text("補正なし").tag(PrintCorrection.none.rawValue)
-                        Text("弱").tag(PrintCorrection.weak.rawValue)
-                        Text("中").tag(PrintCorrection.medium.rawValue)
-                        Text("強").tag(PrintCorrection.strong.rawValue)
                     }
-                    Text("色の補正は、テスト12(4つ並べの見比べ)の結果を見て決めます。決まるまでは「補正なし」のままにしてください。")
+                    Text("「純正ふう」は、公式アプリが印刷する画像の色の変え方を測って真似たものです(ふだんはこちら)。「補正なし」は、写真の色をそのまま送ります。純正の印刷より、暗く青紫っぽく出ます。")
                         .font(.footnote).foregroundStyle(.secondary)
                     Toggle("シンプルで印刷する(確認用)", isOn: $model.simpleMode)
                     Text("ふだんは Design Print で印刷します。オンにすると、画質の低いシンプルで印刷します(調べるときだけ使います)。")
