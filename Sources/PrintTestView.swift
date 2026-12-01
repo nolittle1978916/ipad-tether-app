@@ -12,8 +12,10 @@ struct PrintTestView: View {
     @State private var showPrintButton = false
     @State private var showPrintConfirm = false
     @State private var usePreamble = false
+    @State private var correctionIndex = 0
 
     private var currentMode: PrintMode { printModeIndex == 0 ? .simple : .design }
+    private var currentCorrection: PrintCorrection { PrintCorrection(rawValue: correctionIndex) ?? .none }
 
     private func currentSource() -> Data? {
         switch printSource {
@@ -35,6 +37,7 @@ struct PrintTestView: View {
                 Text("Design Print(600×1600)").tag(1)
             }
             .pickerStyle(.segmented)
+            correctionSection
             buttonsSection
             resultSection
         }
@@ -48,11 +51,11 @@ struct PrintTestView: View {
         }
         .alert("フィルムを1枚使います", isPresented: $showPrintConfirm) {
             Button("印刷する", role: .destructive) {
-                printLab.run(.print(currentMode), source: currentSource(), sendPreamble: usePreamble)
+                printLab.run(.print(currentMode), source: currentSource(), sendPreamble: usePreamble, correction: currentCorrection)
             }
             Button("やめる", role: .cancel) {}
         } message: {
-            Text("\(currentMode.label) で印刷します。フィルムは1枚約120円です。よろしいですか?")
+            Text("\(currentMode.label)・色の補正「\(currentCorrection.label)」で印刷します。フィルムは1枚約120円です。よろしいですか?")
         }
     }
 
@@ -84,10 +87,32 @@ struct PrintTestView: View {
         }
     }
 
+    private var correctionSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("色の補正(テスト12)").font(.headline)
+            Picker("色の補正", selection: $correctionIndex) {
+                ForEach(PrintCorrection.allCases) { c in
+                    Text(c.label).tag(c.rawValue)
+                }
+            }
+            .pickerStyle(.menu)
+            if currentCorrection == .sheet {
+                Text("同じ写真を4つ並べた絵を1枚のフィルムに印刷します。左上 A=補正なし、右上 B=弱、左下 C=中、右下 D=強(フィルムを横向き=厚い余白が右にして見たとき)。1枚で4つを見比べられます。「写真アプリから」で、色の分かりやすい写真(空・緑・肌の色が入ったもの)を選ぶのがおすすめです。")
+                    .font(.footnote)
+            } else if currentCorrection == .none {
+                Text("今までと同じ(補正をかけません)。")
+                    .font(.footnote)
+            } else {
+                Text("明るい所をやわらげ、色を少し濃くし、赤紫がかりを少し打ち消します。弱・中・強は、その強さの違いです。")
+                    .font(.footnote)
+            }
+        }
+    }
+
     private var buttonsSection: some View {
         VStack(alignment: .leading, spacing: 12) {
             Button("送る画像を作って見る(プリンターにはつなぎません)") {
-                printLab.run(.preview(currentMode), source: currentSource(), sendPreamble: usePreamble)
+                printLab.run(.preview(currentMode), source: currentSource(), sendPreamble: usePreamble, correction: currentCorrection)
             }
             .buttonStyle(.bordered)
             .disabled(printLab.isRunning)
@@ -97,7 +122,7 @@ struct PrintTestView: View {
             .buttonStyle(.borderedProminent)
             .disabled(printLab.isRunning)
             Button("② 画像を送るだけ(印刷しない・フィルムは使いません)") {
-                printLab.run(.sendOnly(currentMode), source: currentSource(), sendPreamble: usePreamble)
+                printLab.run(.sendOnly(currentMode), source: currentSource(), sendPreamble: usePreamble, correction: currentCorrection)
             }
             .buttonStyle(.borderedProminent)
             .disabled(printLab.isRunning)

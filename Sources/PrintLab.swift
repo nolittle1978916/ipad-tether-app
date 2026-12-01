@@ -25,7 +25,7 @@ final class PrintLab: ObservableObject, @unchecked Sendable {
         DispatchQueue.main.async { [weak self] in self?.lines.append(line) }
     }
 
-    func run(_ action: Action, source: Data?, sendPreamble: Bool) {
+    func run(_ action: Action, source: Data?, sendPreamble: Bool, correction: PrintCorrection = .none) {
         guard !isRunning else { return }
         lines = []
         resultText = ""
@@ -35,7 +35,7 @@ final class PrintLab: ObservableObject, @unchecked Sendable {
         Task { @MainActor in ScreenAwake.hold("print") }
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             guard let self = self else { return }
-            self.work(action, source: source, sendPreamble: sendPreamble)
+            self.work(action, source: source, sendPreamble: sendPreamble, correction: correction)
             DispatchQueue.main.async { self.isRunning = false }
             Task { @MainActor in ScreenAwake.release("print") }
         }
@@ -46,7 +46,7 @@ final class PrintLab: ObservableObject, @unchecked Sendable {
         DispatchQueue.main.async { [weak self] in self?.resultText = s }
     }
 
-    private func work(_ action: Action, source: Data?, sendPreamble: Bool) {
+    private func work(_ action: Action, source: Data?, sendPreamble: Bool, correction: PrintCorrection) {
         var job: LPJob = .infoOnly
         var mode: PrintMode?
         switch action {
@@ -61,8 +61,8 @@ final class PrintLab: ObservableObject, @unchecked Sendable {
                 return
             }
             do {
-                let prep = try PrintImage.prepare(source: src, mode: m)
-                add("送る画像(\(m.label)): " + prep.note)
+                let prep = try PrintImage.prepare(source: src, mode: m, correction: correction)
+                add("送る画像(\(m.label)・色の補正: \(correction.label)): " + prep.note)
                 let image = UIImage(data: prep.jpeg)
                 DispatchQueue.main.async { [weak self] in
                     self?.preview = image
