@@ -59,18 +59,21 @@ struct RootContent: View {
                             confirmDisconnect = true
                         } label: {
                             Label("接続を切る", systemImage: "wifi.slash")
+                                .labelStyle(.titleAndIcon)
                         }
                     } else {
                         Button {
                             camera.start()
                         } label: {
                             Label("カメラとつなぐ", systemImage: "wifi")
+                                .labelStyle(.titleAndIcon)
                         }
                     }
                     Button {
                         model.showSettings = true
                     } label: {
                         Label("設定", systemImage: "gearshape")
+                                .labelStyle(.titleAndIcon)
                     }
                 }
             }
