@@ -4,6 +4,17 @@ import UIKit
 /// 0.21 の見た目(NOLI さんが案Bを選んだ、2026-12-02): 写真を高さいっぱいに出し、ボタンは横向きで右の細い列、縦向きで下の1列にまとめる。
 /// どの画面も、同じボタンの形(ToolButtonStyle)と、透けたガラスの背景(glass)を使う。
 
+extension Date {
+    /// 時刻を、iPad の言語の設定に関係なく日本語の形(例 19:35:47)で出す
+    var jaTime: String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "ja_JP")
+        f.calendar = Calendar(identifier: .gregorian)
+        f.dateFormat = "H:mm:ss"
+        return f.string(from: self)
+    }
+}
+
 /// 透けたガラスのような背景(iPadOS 26 ではガラス、それより前はすりガラス)
 struct GlassBackground: ViewModifier {
     var cornerRadius: CGFloat = 22
@@ -188,7 +199,7 @@ struct PhotoScreen: View {
                 .buttonStyle(ToolButtonStyle(tall: true))
             VStack(alignment: .leading, spacing: 4) {
                 Text("受け取った時刻").font(.caption).foregroundStyle(.secondary)
-                Text(photo.receivedAt.formatted(date: .omitted, time: .standard))
+                Text(photo.receivedAt.jaTime)
                     .font(.title3.weight(.semibold).monospacedDigit())
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
@@ -220,7 +231,7 @@ struct PhotoScreen: View {
             VStack(spacing: 10) {
                 VStack(spacing: 2) {
                     Text("受け取った時刻").font(.caption).foregroundStyle(.secondary)
-                    Text(photo.receivedAt.formatted(date: .omitted, time: .standard))
+                    Text(photo.receivedAt.jaTime)
                         .font(.title3.weight(.semibold).monospacedDigit())
                 }
                 LibraryNoteBadge(note: model.libraryNote)
