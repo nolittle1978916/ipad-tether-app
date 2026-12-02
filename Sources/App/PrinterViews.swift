@@ -203,7 +203,7 @@ struct ConfirmPrintButton: View {
         } label: {
             Label("印刷する", systemImage: "printer.fill")
         }
-        .buttonStyle(BigButtonStyle(prominent: true))
+        .buttonStyle(ToolButtonStyle(prominent: true))
         .disabled(printer.filmLeft == 0)
     }
 }

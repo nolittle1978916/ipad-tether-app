@@ -41,13 +41,7 @@ struct RootContent: View {
         NavigationStack {
             Group {
                 if model.screen == .last, let p = model.shownPhoto {
-                    switch PhotoDesign.chosen {
-                    case .a: PhotoScreenA(photo: p)
-                    case .b: PhotoScreenB(photo: p)
-                    case .current: LastPhotoView(photo: p)
-                    }
-                } else if PhotoDesign.chosen == .a {
-                    WaitingScreenA(confirmDisconnect: $confirmDisconnect)
+                    PhotoScreen(photo: p)
                 } else {
                     WaitingView()
                 }
@@ -55,12 +49,9 @@ struct RootContent: View {
             .safeAreaInset(edge: .top, spacing: 0) {
                 // カメラと Link+ の状態は、上の帯(ナビゲーションバー)ではなく、その下の専用の行に出す。
                 // 上の帯に入れると、入りきらないときに iPad が自動で隠してしまうため(0.20.2 で Link+ が出なかった)
-                // 案A では、状態は画面の上に小さく浮かべるので、ここには出さない
-                if PhotoDesign.chosen != .a {
-                    VStack(spacing: 0) {
-                        StatusStrip(camera: camera, printer: printer)
-                        LowLevelBanner(model: model, printer: printer)
-                    }
+                VStack(spacing: 0) {
+                    StatusStrip(camera: camera, printer: printer)
+                    LowLevelBanner(model: model, printer: printer)
                 }
             }
             .navigationTitle("テザープリント")
@@ -162,11 +153,14 @@ private struct WaitingContent: View {
 
     var body: some View {
         ScrollView {
-            VStack(spacing: 28) {
-                Spacer(minLength: 40)
-                Image(systemName: "camera.viewfinder")
-                    .font(.system(size: 110))
-                    .foregroundStyle(camera.state.color)
+            VStack(spacing: 22) {
+                Spacer(minLength: 32)
+                ZStack {
+                    Circle().fill(camera.state.color.opacity(0.15)).frame(width: 150, height: 150)
+                    Image(systemName: "camera.viewfinder")
+                        .font(.system(size: 72))
+                        .foregroundStyle(camera.state.color)
+                }
                 if camera.state == .searching || camera.state == .connecting {
                     ProgressView().controlSize(.large)
                 }
@@ -187,19 +181,29 @@ private struct WaitingContent: View {
                 }
 
                 if let last = store.photos.last {
-                    VStack(spacing: 14) {
-                        Button("最後の1枚を見る") { model.show(last.id) }
-                            .buttonStyle(BigButtonStyle())
-                        Button("ほかの写真を見る(\(store.photos.count) 枚)") { model.showBrowser = true }
-                            .buttonStyle(BigButtonStyle())
+                    VStack(spacing: 12) {
+                        Button { model.show(last.id) } label: {
+                            PhotoImage(photo: last, url: model.store.url(for: last), maxPixel: 900, showFrame: false)
+                                .frame(height: 200)
+                        }
+                        .buttonStyle(.plain)
+                        HStack(spacing: 10) {
+                            Button { model.show(last.id) } label: { Label("最後の1枚", systemImage: "photo") }
+                                .buttonStyle(ToolButtonStyle())
+                            Button { model.showBrowser = true } label: { Label("写真一覧(\(store.photos.count))", systemImage: "square.grid.2x2") }
+                                .buttonStyle(ToolButtonStyle())
+                        }
                     }
-                    .frame(maxWidth: 420)
+                    .padding(14)
+                    .frame(maxWidth: 460)
+                    .glass(24)
                 }
-                Spacer(minLength: 40)
+                Spacer(minLength: 32)
             }
             .padding(.horizontal, 24)
             .frame(maxWidth: .infinity)
         }
+        .background(Color.black)
     }
 }
 
@@ -218,59 +222,6 @@ struct ManualIPWarning: View {
         }
         .padding(16)
         .background(RoundedRectangle(cornerRadius: 14).fill(Color.orange.opacity(0.15)))
-    }
-}
-
-// MARK: G2 最後の1枚
-
-struct LastPhotoView: View {
-    @EnvironmentObject var model: AppModel
-    let photo: StoredPhoto
-
-    var body: some View {
-        GeometryReader { geo in
-            let wide = geo.size.width > geo.size.height
-            let layout = wide ? AnyLayout(HStackLayout(spacing: 20)) : AnyLayout(VStackLayout(spacing: 16))
-            layout {
-                PhotoImage(photo: photo, url: model.store.url(for: photo), maxPixel: 2000)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                VStack(spacing: 14) {
-                    Text("受け取った時刻 \(photo.receivedAt.formatted(date: .omitted, time: .standard))")
-                        .font(.headline)
-                    if !model.libraryNote.isEmpty {
-                        Text(model.libraryNote)
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                            .multilineTextAlignment(.center)
-                    }
-                    Text("黄色の点線の中が印刷されます")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                    PrintButton(model: model, printer: model.printer, ids: [photo.id])
-                    Button {
-                        model.cropTarget = photo
-                    } label: {
-                        Label("切り抜き", systemImage: "crop")
-                    }
-                    .buttonStyle(BigButtonStyle())
-                    Button {
-                        model.showBrowser = true
-                    } label: {
-                        Label("ほかの写真を見る", systemImage: "square.grid.2x2")
-                    }
-                    .buttonStyle(BigButtonStyle())
-                    Button {
-                        model.backToWaiting()
-                    } label: {
-                        Label("撮影待ちにもどる", systemImage: "camera")
-                    }
-                    .buttonStyle(BigButtonStyle(tint: .secondary))
-                }
-                .frame(width: wide ? min(340, geo.size.width * 0.34) : nil)
-                .frame(maxWidth: wide ? nil : 560)
-            }
-            .padding(20)
-        }
     }
 }
 
@@ -310,8 +261,9 @@ struct PrintProgressView: View {
                     Text("印刷が終わるまで、iPad とプリンターを離さないでください")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
-                    Button("止める") { printer.stop() }
-                        .buttonStyle(BigButtonStyle(tint: .red))
+                    Button { printer.stop() } label: { Label("止める", systemImage: "stop.fill") }
+                        .buttonStyle(ToolButtonStyle())
+                        .foregroundStyle(.red)
                         .frame(maxWidth: 260)
                 } else {
                     if case .failed = printer.phase {
@@ -319,17 +271,17 @@ struct PrintProgressView: View {
                             .font(.subheadline)
                             .multilineTextAlignment(.center)
                         CopyButton("記録をコピー") { printer.copyLog() }
-                            .buttonStyle(BigButtonStyle())
+                            .buttonStyle(ToolButtonStyle())
                             .frame(maxWidth: 260)
                     }
                     Button("閉じる") { model.closePrint() }
-                        .buttonStyle(BigButtonStyle(prominent: true))
+                        .buttonStyle(ToolButtonStyle(prominent: true))
                         .frame(maxWidth: 260)
                 }
             }
             .padding(32)
             .frame(maxWidth: 560)
-            .background(RoundedRectangle(cornerRadius: 24).fill(Color(uiColor: .secondarySystemBackground)))
+            .glass(28)
             .padding(24)
         }
     }

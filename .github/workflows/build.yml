@@ -166,21 +166,6 @@ jobs:
               xcrun simctl io "$UDID" screenshot "screens/$o-$s.png"
             done
           done
-          # 写真の画面のデザイン案(0.21)
-          for o in landscape portrait; do
-            if [ "$o" = portrait ]; then
-              osascript -e 'tell application "Simulator" to activate' -e 'delay 1' -e 'tell application "System Events" to key code 124 using command down' || echo "rotate failed"
-              sleep 4
-            fi
-            for d in a b; do
-              for s in waiting off last last-portrait-photo last-low; do
-                xcrun simctl terminate "$UDID" dev.ipadtether.practice 2>/dev/null || true
-                xcrun simctl launch "$UDID" dev.ipadtether.practice -uiShot "$s" -design "$d"
-                sleep 6
-                xcrun simctl io "$UDID" screenshot "screens/design-$d-$o-$s.png"
-              done
-            done
-          done
           ls -la screens
 
       - uses: actions/upload-artifact@v7

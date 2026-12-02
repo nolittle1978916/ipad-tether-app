@@ -42,6 +42,7 @@ struct BrowserView: View {
                 LowLevelBanner(model: model, printer: model.printer)
             }
         }
+        .background(Color.black)
         .navigationTitle("写真を選ぶ")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -94,8 +95,8 @@ struct BrowserView: View {
                 .font(.headline)
                 .frame(minWidth: 180, alignment: .leading)
             if !selected.isEmpty {
-                Button("選ぶのをやめる") { selected = [] }
-                    .buttonStyle(BigButtonStyle(tint: .secondary))
+                Button { selected = [] } label: { Label("選ぶのをやめる", systemImage: "xmark") }
+                    .buttonStyle(ToolButtonStyle())
                     .frame(maxWidth: 200)
             }
             Button {
@@ -103,15 +104,17 @@ struct BrowserView: View {
             } label: {
                 Label("切り抜き", systemImage: "crop")
             }
-            .buttonStyle(BigButtonStyle())
-            .frame(maxWidth: 200)
+            .buttonStyle(ToolButtonStyle())
+            .frame(maxWidth: 180)
             .disabled(selected.count != 1)
-            PrintButton(model: model, printer: model.printer, ids: selected,
-                        title: selected.count > 1 ? "\(selected.count) 枚を印刷" : "印刷")
-                .frame(maxWidth: 260)
+            DesignPrintButton(model: model, printer: model.printer, ids: selected,
+                              title: selected.count > 1 ? "\(selected.count) 枚を印刷" : "印刷")
+                .frame(maxWidth: 220)
         }
-        .padding(.horizontal, 20)
-        .padding(.bottom, 16)
+        .padding(10)
+        .glass(22)
+        .padding(.horizontal, 12)
+        .padding(.bottom, 12)
     }
 }
 
@@ -207,22 +210,24 @@ struct CropView: View {
                         .gesture(dragGesture(fit: fit).simultaneously(with: pinchGesture))
                 }
                 .padding(.horizontal, 16)
-                HStack(spacing: 14) {
-                    Button("元に戻す(真ん中)") {
+                HStack(spacing: 10) {
+                    Button {
                         crop = CropMath.defaultCrop(width: photo.width, height: photo.height)
-                    }
-                    .buttonStyle(BigButtonStyle(tint: .secondary))
-                    Button("やめる") { dismiss() }
-                        .buttonStyle(BigButtonStyle())
-                    Button("決める") {
+                    } label: { Label("元に戻す(真ん中)", systemImage: "arrow.counterclockwise") }
+                    .buttonStyle(ToolButtonStyle())
+                    Button { dismiss() } label: { Label("やめる", systemImage: "xmark") }
+                        .buttonStyle(ToolButtonStyle())
+                    Button {
                         let def = CropMath.defaultCrop(width: photo.width, height: photo.height)
                         model.store.setCrop(crop == def ? nil : crop, for: photo.id)
                         dismiss()
-                    }
-                    .buttonStyle(BigButtonStyle(prominent: true))
+                    } label: { Label("決める", systemImage: "checkmark") }
+                    .buttonStyle(ToolButtonStyle(prominent: true))
                 }
-                .frame(maxWidth: 720)
-                .padding(.horizontal, 20)
+                .padding(10)
+                .glass(22)
+                .frame(maxWidth: 640)
+                .padding(.horizontal, 16)
                 .padding(.bottom, 16)
             }
             .padding(.top, 8)
@@ -302,8 +307,8 @@ struct ConfirmPrintView: View {
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 HStack(spacing: 14) {
-                    Button("やめる") { dismiss() }
-                        .buttonStyle(BigButtonStyle())
+                    Button { dismiss() } label: { Label("やめる", systemImage: "xmark") }
+                        .buttonStyle(ToolButtonStyle())
                     ConfirmPrintButton(model: model, printer: model.printer)
                 }
                 .frame(maxWidth: 560)
