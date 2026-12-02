@@ -203,7 +203,7 @@ private struct WaitingContent: View {
             .padding(.horizontal, 24)
             .frame(maxWidth: .infinity)
         }
-        .background(Color.black)
+        .background(Color(uiColor: .systemBackground))
     }
 }
 
@@ -281,6 +281,8 @@ struct PrintProgressView: View {
             }
             .padding(32)
             .frame(maxWidth: 560)
+            // 後ろの写真が透けて文字が読みにくくならないよう、ガラスの下に濃い地を敷く
+            .background(RoundedRectangle(cornerRadius: 28, style: .continuous).fill(Color(uiColor: .systemBackground).opacity(0.85)))
             .glass(28)
             .padding(24)
         }

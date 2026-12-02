@@ -35,12 +35,13 @@ enum UIShotFlag {
             }
         }
         let ids = model.store.photos.map(\.id)
+        let empty = s.hasSuffix("-empty")
         let low = s.hasSuffix("-low")
         model.camera.debugSet(state: s.hasPrefix("off") ? .off : .connected, on: !s.hasPrefix("off"))
-        model.printer.debugSet(film: low ? 1 : 8, battery: low ? 12 : 80, charging: false)
+        model.printer.debugSet(film: empty ? 0 : (low ? 1 : 8), battery: low ? 12 : 80, charging: false)
         // 写真アプリへの保存の知らせ(残り少ない場面では、保存できない場合の出方を見る)
         model.libraryNote = low ? "写真アプリへの保存が許可されていません(iPad の「設定」→「プライバシーとセキュリティ」→「写真」で許可できます)" : "写真アプリにも保存しました"
-        let base = low ? String(s.dropLast(4)) : s
+        let base = low ? String(s.dropLast(4)) : (empty ? String(s.dropLast(6)) : s)
         switch base {
         case "last":
             if let id = ids.last { model.show(id) }

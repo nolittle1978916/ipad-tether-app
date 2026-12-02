@@ -62,7 +62,9 @@ private struct ToolButtonBody: View {
             .foregroundStyle(prominent ? Color.white : (isEnabled ? Color.primary : Color.secondary))
             .background(
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .fill(prominent ? Color.accentColor.opacity(isEnabled ? 1 : 0.4) : Color.white.opacity(configuration.isPressed ? 0.22 : 0.10))
+                    .fill(prominent
+                          ? Color.accentColor.opacity(isEnabled ? (configuration.isPressed ? 0.6 : 1) : 0.4)
+                          : Color.primary.opacity(configuration.isPressed ? 0.22 : 0.09))
             )
             .scaleEffect(configuration.isPressed ? 0.97 : 1)
             .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
@@ -95,7 +97,7 @@ struct DesignPrintButton: View {
     var vertical = false
 
     private var text: String {
-        printer.filmLeft == 0 ? "フィルムがありません" : (title ?? (model.simpleMode ? "シンプルで印刷" : "印刷"))
+        printer.filmLeft == 0 ? (vertical ? "フィルムなし" : "フィルムがありません") : (title ?? (model.simpleMode ? "シンプルで印刷" : "印刷"))
     }
 
     var body: some View {
@@ -185,7 +187,7 @@ struct PhotoScreen: View {
                 }
             }
         }
-        .background(Color.black)
+        .background(Color(uiColor: .systemBackground))
     }
 
     private var portraitControls: some View {

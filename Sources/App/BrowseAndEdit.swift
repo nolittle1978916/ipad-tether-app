@@ -42,7 +42,7 @@ struct BrowserView: View {
                 LowLevelBanner(model: model, printer: model.printer)
             }
         }
-        .background(Color.black)
+        .background(Color(uiColor: .systemBackground))
         .navigationTitle("写真を選ぶ")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
