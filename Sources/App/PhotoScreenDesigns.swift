@@ -95,9 +95,11 @@ struct DesignPrintButton: View {
     var title: String? = nil
     /// 文字を縦書きにする(縦向きの写真の画面)
     var vertical = false
+    /// 細い列に置くとき、フィルム切れの文字を短くする
+    var short = false
 
     private var text: String {
-        printer.filmLeft == 0 ? (vertical ? "フィルムなし" : "フィルムがありません") : (title ?? (model.simpleMode ? "シンプルで印刷" : "印刷"))
+        printer.filmLeft == 0 ? (vertical || short ? "フィルムなし" : "フィルムがありません") : (title ?? (model.simpleMode ? "シンプルで印刷" : "印刷"))
     }
 
     var body: some View {
@@ -221,7 +223,7 @@ struct PhotoScreen: View {
     @ViewBuilder
     private func controls(wide: Bool) -> some View {
         let buttons = Group {
-            DesignPrintButton(model: model, printer: model.printer, ids: [photo.id])
+            DesignPrintButton(model: model, printer: model.printer, ids: [photo.id], short: true)
             Button { model.cropTarget = photo } label: { Label("切り抜き", systemImage: "crop") }
                 .buttonStyle(ToolButtonStyle())
             Button { model.showBrowser = true } label: { Label("写真一覧", systemImage: "square.grid.2x2") }
