@@ -46,6 +46,8 @@ struct RootContent: View {
                     case .b: PhotoScreenB(photo: p)
                     case .current: LastPhotoView(photo: p)
                     }
+                } else if PhotoDesign.chosen == .a {
+                    WaitingScreenA(confirmDisconnect: $confirmDisconnect)
                 } else {
                     WaitingView()
                 }
@@ -53,8 +55,8 @@ struct RootContent: View {
             .safeAreaInset(edge: .top, spacing: 0) {
                 // カメラと Link+ の状態は、上の帯(ナビゲーションバー)ではなく、その下の専用の行に出す。
                 // 上の帯に入れると、入りきらないときに iPad が自動で隠してしまうため(0.20.2 で Link+ が出なかった)
-                // 案A の写真の画面では、状態は写真の上に小さく浮かべるので、ここには出さない
-                if !(model.screen == .last && model.shownPhoto != nil && PhotoDesign.chosen == .a) {
+                // 案A では、状態は画面の上に小さく浮かべるので、ここには出さない
+                if PhotoDesign.chosen != .a {
                     VStack(spacing: 0) {
                         StatusStrip(camera: camera, printer: printer)
                         LowLevelBanner(model: model, printer: printer)

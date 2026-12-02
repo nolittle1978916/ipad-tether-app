@@ -269,3 +269,121 @@ struct PhotoScreenB: View {
         }
     }
 }
+
+// MARK: 案A 撮影待ち
+
+struct WaitingScreenA: View {
+    @EnvironmentObject var model: AppModel
+    @Binding var confirmDisconnect: Bool
+
+    var body: some View {
+        WaitingContentA(model: model, camera: model.camera, store: model.store, confirmDisconnect: $confirmDisconnect)
+    }
+}
+
+private struct WaitingContentA: View {
+    @ObservedObject var model: AppModel
+    @ObservedObject var camera: CameraService
+    @ObservedObject var store: PhotoStore
+    @Binding var confirmDisconnect: Bool
+
+    var body: some View {
+        ZStack {
+            Color.black.ignoresSafeArea()
+            VStack(spacing: 0) {
+                topBar
+                LowLevelBanner(model: model, printer: model.printer)
+                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .padding(.horizontal, 16)
+                    .padding(.top, 8)
+                ScrollView {
+                    VStack(spacing: 22) {
+                        Spacer(minLength: 24)
+                        ZStack {
+                            Circle().fill(camera.state.color.opacity(0.15)).frame(width: 150, height: 150)
+                            Image(systemName: "camera.viewfinder")
+                                .font(.system(size: 72, weight: .regular))
+                                .foregroundStyle(camera.state.color)
+                        }
+                        if camera.state == .searching || camera.state == .connecting {
+                            ProgressView().controlSize(.large)
+                        }
+                        Text(camera.state == .connected ? "カメラで撮影してください" : camera.state.text)
+                            .font(.largeTitle.weight(.bold))
+                            .multilineTextAlignment(.center)
+                        Text(camera.state == .connected
+                             ? "撮ると、ここに写真が出ます。シャッターはカメラで押します。"
+                             : "カメラの電源を入れて、テザー撮影の接続セットを選んでください。見つかると自動でつながります。")
+                            .font(.title3)
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                            .frame(maxWidth: 560)
+                        if camera.needsManualIP {
+                            ManualIPWarning(ip: camera.ipText).frame(maxWidth: 640)
+                        }
+                        if let last = store.photos.last {
+                            lastCard(last)
+                        }
+                        Spacer(minLength: 24)
+                    }
+                    .padding(.horizontal, 24)
+                    .frame(maxWidth: .infinity)
+                }
+            }
+        }
+        .toolbar(.hidden, for: .navigationBar)
+    }
+
+    private var topBar: some View {
+        HStack(spacing: 10) {
+            CompactStatus(camera: camera, printer: model.printer)
+            Spacer()
+            if camera.isOn {
+                Button { confirmDisconnect = true } label: {
+                    Label("接続を切る", systemImage: "wifi.slash")
+                        .font(.subheadline.weight(.semibold))
+                        .padding(.horizontal, 14).frame(height: 44)
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.red)
+                .glass(22)
+            } else {
+                Button { camera.start() } label: {
+                    Label("カメラとつなぐ", systemImage: "wifi")
+                        .font(.subheadline.weight(.semibold))
+                        .padding(.horizontal, 14).frame(height: 44)
+                }
+                .buttonStyle(.plain)
+                .glass(22)
+            }
+            Button { model.showSettings = true } label: {
+                Image(systemName: "gearshape")
+                    .font(.title3.weight(.semibold))
+                    .frame(width: 44, height: 44)
+            }
+            .buttonStyle(.plain)
+            .glass(22)
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 8)
+    }
+
+    private func lastCard(_ p: StoredPhoto) -> some View {
+        VStack(spacing: 12) {
+            Button { model.show(p.id) } label: {
+                PhotoImage(photo: p, url: model.store.url(for: p), maxPixel: 900, showFrame: false)
+                    .frame(height: 200)
+            }
+            .buttonStyle(.plain)
+            HStack(spacing: 10) {
+                Button { model.show(p.id) } label: { Label("最後の1枚", systemImage: "photo") }
+                    .buttonStyle(ToolButtonStyle())
+                Button { model.showBrowser = true } label: { Label("写真一覧(\(store.photos.count))", systemImage: "square.grid.2x2") }
+                    .buttonStyle(ToolButtonStyle())
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: 460)
+        .glass(24)
+    }
+}

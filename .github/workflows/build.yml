@@ -173,7 +173,7 @@ jobs:
               sleep 4
             fi
             for d in a b; do
-              for s in last last-portrait-photo last-low; do
+              for s in waiting off last last-portrait-photo last-low; do
                 xcrun simctl terminate "$UDID" dev.ipadtether.practice 2>/dev/null || true
                 xcrun simctl launch "$UDID" dev.ipadtether.practice -uiShot "$s" -design "$d"
                 sleep 6
