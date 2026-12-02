@@ -3,7 +3,7 @@ name: Build iPad app (unsigned)
 on:
   workflow_dispatch:
   push:
-    branches-ignore: [intel-shots, screens-out, screens-out-intel]
+    branches-ignore: [intel-shots, "screens-out*"]
 
 permissions:
   contents: write
@@ -166,6 +166,21 @@ jobs:
               xcrun simctl io "$UDID" screenshot "screens/$o-$s.png"
             done
           done
+          # 写真の画面のデザイン案(0.21)
+          for o in landscape portrait; do
+            if [ "$o" = portrait ]; then
+              osascript -e 'tell application "Simulator" to activate' -e 'delay 1' -e 'tell application "System Events" to key code 124 using command down' || echo "rotate failed"
+              sleep 4
+            fi
+            for d in a b; do
+              for s in last last-portrait-photo last-low; do
+                xcrun simctl terminate "$UDID" dev.ipadtether.practice 2>/dev/null || true
+                xcrun simctl launch "$UDID" dev.ipadtether.practice -uiShot "$s" -design "$d"
+                sleep 6
+                xcrun simctl io "$UDID" screenshot "screens/design-$d-$o-$s.png"
+              done
+            done
+          done
           ls -la screens
 
       - uses: actions/upload-artifact@v7
@@ -181,9 +196,9 @@ jobs:
         run: |
           [ -d screens ] && [ "$(ls screens | wc -l)" -gt 0 ] || exit 0
           cd screens
-          git init -q -b screens-out
+          git init -q -b "screens-out-${GITHUB_REF_NAME}"
           git config user.name "screens bot"
           git config user.email "screens@example.invalid"
           git add -A
           git commit -qm "Screen shots of ${GITHUB_SHA::7}"
-          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git" screens-out
+          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git" "screens-out-${GITHUB_REF_NAME}"
