@@ -120,6 +120,22 @@ struct TategakiLabel: View {
     }
 }
 
+/// 写真アプリへの保存の結果を短く出す(0.20.5 までの写真の画面にあったもの。長い理由は設定の窓に出る)
+struct LibraryNoteBadge: View {
+    let note: String
+
+    var body: some View {
+        if !note.isEmpty {
+            let ok = note == "写真アプリにも保存しました"
+            Label(ok ? "写真アプリに保存済み" : "写真アプリに保存できません(理由は設定に)",
+                  systemImage: ok ? "checkmark.circle" : "exclamationmark.triangle.fill")
+                .font(.caption)
+                .foregroundStyle(ok ? Color.secondary : Color.orange)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
 // MARK: G2 写真の画面(写真を高さいっぱいに、ボタンは細い列)
 
 struct PhotoScreen: View {
@@ -176,6 +192,7 @@ struct PhotoScreen: View {
                     .font(.title3.weight(.semibold).monospacedDigit())
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
+                LibraryNoteBadge(note: model.libraryNote)
                 Spacer(minLength: 0)
                 Text("点線の中が印刷されます")
                     .font(.caption)
@@ -206,7 +223,9 @@ struct PhotoScreen: View {
                     Text(photo.receivedAt.formatted(date: .omitted, time: .standard))
                         .font(.title3.weight(.semibold).monospacedDigit())
                 }
-                .padding(.bottom, 4)
+                LibraryNoteBadge(note: model.libraryNote)
+                    .multilineTextAlignment(.center)
+                    .padding(.bottom, 4)
                 Spacer(minLength: 0)
                 buttons
                 Text("点線の中が印刷されます")

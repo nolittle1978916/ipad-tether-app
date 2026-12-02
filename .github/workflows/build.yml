@@ -159,7 +159,7 @@ jobs:
               osascript -e 'tell application "Simulator" to activate' -e 'delay 1' -e 'tell application "System Events" to key code 123 using command down' || echo "rotate failed"
               sleep 4
             fi
-            for s in waiting off last last-portrait-photo last-low browser crop confirm1 confirm3 settings printing printfail; do
+            for s in waiting off last last-portrait-photo last-low arrival browser crop confirm1 confirm3 settings printing printfail; do
               xcrun simctl terminate "$UDID" dev.ipadtether.practice 2>/dev/null || true
               xcrun simctl launch "$UDID" dev.ipadtether.practice -uiShot "$s"
               sleep 6
