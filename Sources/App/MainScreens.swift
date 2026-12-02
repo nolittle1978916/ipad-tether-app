@@ -153,12 +153,12 @@ private struct WaitingContent: View {
 
     var body: some View {
         ScrollView {
-            VStack(spacing: 22) {
-                Spacer(minLength: 32)
+            VStack(spacing: 16) {
+                Spacer(minLength: 16)
                 ZStack {
-                    Circle().fill(camera.state.color.opacity(0.15)).frame(width: 150, height: 150)
+                    Circle().fill(camera.state.color.opacity(0.15)).frame(width: 112, height: 112)
                     Image(systemName: "camera.viewfinder")
-                        .font(.system(size: 72))
+                        .font(.system(size: 54))
                         .foregroundStyle(camera.state.color)
                 }
                 if camera.state == .searching || camera.state == .connecting {
@@ -184,7 +184,7 @@ private struct WaitingContent: View {
                     VStack(spacing: 12) {
                         Button { model.show(last.id) } label: {
                             PhotoImage(photo: last, url: model.store.url(for: last), maxPixel: 900, showFrame: false)
-                                .frame(height: 200)
+                                .frame(height: 150)
                         }
                         .buttonStyle(.plain)
                         HStack(spacing: 10) {
@@ -198,7 +198,7 @@ private struct WaitingContent: View {
                     .frame(maxWidth: 460)
                     .glass(24)
                 }
-                Spacer(minLength: 32)
+                Spacer(minLength: 16)
             }
             .padding(.horizontal, 24)
             .frame(maxWidth: .infinity)
