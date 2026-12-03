@@ -43,8 +43,8 @@ struct RootContent: View {
 
     var body: some View {
         NavigationStack {
-            // 案A(NOLI さん、2026-12-03): 上の帯をやめて、写真をできるだけ大きく。状態・接続・設定・ボタンは右の細い列
-            HStack(spacing: 0) {
+            // 仕様書 v2.1(NOLI さん 2026-12-04 採用): 写真エリアを全面に、右端に幅68の操作レールを重ねる。上の帯は作らない
+            ZStack(alignment: .trailing) {
                 Group {
                     if let pv = model.incomingPreview, !model.isBusy {
                         IncomingPreviewScreen(image: pv)
@@ -52,15 +52,23 @@ struct RootContent: View {
                         PhotoScreen(photo: p)
                     } else {
                         WaitingView()
+                            .padding(.trailing, Kizai.railWidth)
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .overlay(alignment: .bottomLeading) {
+                    StatusOverlay(model: model, camera: camera, printer: printer,
+                                  photo: (model.incomingPreview == nil && model.screen == .last) ? model.shownPhoto : nil)
+                        .padding(.leading, 24)
+                        .padding(.bottom, 24)
+                }
                 .overlay(alignment: .top) {
                     LowLevelBanner(model: model, printer: printer)
+                        .padding(.trailing, Kizai.railWidth)
                 }
-                SideColumn(model: model, camera: camera, printer: printer, confirmDisconnect: $confirmDisconnect)
-                    .frame(width: SideColumn.width)
+                Rail(model: model, camera: camera, printer: printer, confirmDisconnect: $confirmDisconnect)
             }
+            .background(Kizai.bgBase)
             // 横向きは画面のふちまで使う。縦向き(回した画面)では、回す前の位置で余白が計算されてずれるので、ここでは無視しない
             .ignoresSafeArea(edges: turned ? [] : .all)
             .toolbar(.hidden, for: .navigationBar)
@@ -95,11 +103,12 @@ struct RootContent: View {
         }
         .simultaneousGesture(TapGesture().onEnded { model.touched() })
         .simultaneousGesture(DragGesture(minimumDistance: 0).onChanged { _ in model.touched() })
-        .confirmationDialog("カメラとの接続を切りますか?", isPresented: $confirmDisconnect, titleVisibility: .visible) {
-            Button("接続を切る", role: .destructive) { camera.stop() }
+        // 仕様書 v2.1 画面2: キャンセルを先に(押し間違い防止)
+        .alert("接続を切りますか?", isPresented: $confirmDisconnect) {
             Button("やめる", role: .cancel) {}
+            Button("切る", role: .destructive) { camera.stop() }
         } message: {
-            Text("切ると、撮った写真は届かなくなります。もう一度つなぐときは、右の列の「カメラとつなぐ」を押します。")
+            Text("切ると、カメラからの受信は止まります。もう一度つなぐには、右のレールの「接続」を押します。")
         }
         .sheet(item: $model.cropTarget) { p in
             CropView(photo: p)
@@ -120,51 +129,6 @@ struct RootContent: View {
                 .environment(\.turned, false)   // 窓は iPad の向きのまま出るので、文字は回さない
         }
         .animation(.easeInOut(duration: 0.2), value: model.newArrivals.count)
-    }
-}
-
-/// 右の細い列(案A): 上にカメラと Link+ の状態・接続・設定、下にその画面のボタン
-struct SideColumn: View {
-    static let width: CGFloat = 141
-    @ObservedObject var model: AppModel
-    @ObservedObject var camera: CameraService
-    @ObservedObject var printer: PrintService
-    @Binding var confirmDisconnect: Bool
-
-    var body: some View {
-        VStack(spacing: 8) {
-            CameraStatusPill(camera: camera, compact: true)
-            PrinterStatusPill(printer: printer, compact: true)
-            if camera.isOn {
-                Button { confirmDisconnect = true } label: { TLabel("接続を切る", systemImage: "powerplug") }
-                    .buttonStyle(ToolButtonStyle(small: true, destructive: true))
-            } else {
-                Button { camera.start() } label: { TLabel("カメラとつなぐ", systemImage: "link") }
-                    .buttonStyle(ToolButtonStyle(small: true))
-            }
-            Button { model.showSettings = true } label: { TLabel("設定", systemImage: "gearshape") }
-                .buttonStyle(ToolButtonStyle(small: true))
-            Group {
-                if model.incomingPreview != nil && !model.isBusy {
-                    VStack(spacing: 12) {
-                        Spacer(minLength: 0)
-                        ProgressView().controlSize(.large)
-                        TText("受け取り中…").font(.headline).foregroundStyle(.secondary)
-                        Spacer(minLength: 0)
-                    }
-                } else if model.screen == .last, let p = model.shownPhoto {
-                    PhotoSideControls(photo: p)
-                        .padding(.top, 6)
-                } else {
-                    Spacer(minLength: 0)
-                }
-            }
-            .frame(maxHeight: .infinity)
-        }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 12)
-        .background(Color(uiColor: .systemBackground))
-        .overlay(alignment: .leading) { Rectangle().fill(Kizai.line).frame(width: 1) }
     }
 }
 
@@ -204,7 +168,7 @@ private struct WaitingContent: View {
     var body: some View {
         // iPad 縦向きのときも、並びは横向きのまま、文字だけ縦書きにする(写真の画面と同じ。NOLI さん、2026-12-03)
         scroll
-            .background(Color(uiColor: .systemBackground))
+            .background(Kizai.bgBase)
     }
 
     private var scroll: some View {
@@ -324,6 +288,12 @@ struct PrintProgressView: View {
                         .frame(maxWidth: 260)
                 } else {
                     if case .failed = printer.phase {
+                        // 仕様書 v2.1 §3.7: 原因→影響→次の手。フィルムを使っていないと言えるのは、印刷の命令を送る前に止まったときだけ
+                        if printer.failedBeforePrint {
+                            Text("この1枚のフィルムは使っていません。")
+                                .font(.headline)
+                                .foregroundStyle(Kizai.amberText)
+                        }
                         Text("Link+ の電源が入っているか、iPhone の公式アプリがつないでいないかを確かめてください。もう一度印刷するときは、写真を選び直してください。")
                             .font(.subheadline)
                             .multilineTextAlignment(.center)
@@ -339,7 +309,7 @@ struct PrintProgressView: View {
             .padding(32)
             .frame(maxWidth: 560)
             // 後ろの写真が透けて文字が読みにくくならないよう、ガラスの下に濃い地を敷く
-            .background(RoundedRectangle(cornerRadius: 28, style: .continuous).fill(Color(uiColor: .systemBackground).opacity(0.85)))
+            .background(RoundedRectangle(cornerRadius: 28, style: .continuous).fill(Kizai.bgPanel.opacity(0.92)))
             .glass(28)
             .padding(24)
             .rotationEffect(.degrees(turned ? -90 : 0))

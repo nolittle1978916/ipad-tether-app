@@ -194,10 +194,14 @@ struct ConfirmLevelsView: View {
             if printer.isReadingInfo {
                 Label("Link+ のフィルム残りと電池を読んでいます", systemImage: "hourglass").font(.headline)
             } else if let left = printer.filmLeft {
-                let batt = printer.batteryPercent.map { "(電池 \($0)%\(printer.charging ? "・充電中" : ""))" } ?? ""
-                Text("フィルムの残り: \(left) 枚\(batt)")
-                    .font(.headline)
-                    .foregroundStyle(PrinterLevels.film(left) == .critical ? Color.red : Color.primary)
+                let batt = printer.batteryPercent.map { "電池 \($0)%\(printer.charging ? "・充電中" : "")" } ?? ""
+                // 仕様書 v2.1 画面7: 印刷後の残りまで見せる
+                Text("残りフィルム \(left) 枚 → 印刷後 \(max(left - count, 0)) 枚")
+                    .font(Kizai.gauge(20, weight: .semibold))
+                    .foregroundStyle(PrinterLevels.film(left) == .critical ? Color.red : Kizai.textPrimary)
+                if !batt.isEmpty {
+                    Text(batt).font(.subheadline).foregroundStyle(Kizai.textSecondary)
+                }
                 if left < count {
                     Label(left <= 0 ? "フィルムがありません。交換してから印刷してください"
                           : "フィルムが \(count - left) 枚足りません。\(left) 枚まで印刷して止まります",

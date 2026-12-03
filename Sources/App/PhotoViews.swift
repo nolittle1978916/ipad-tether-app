@@ -180,37 +180,49 @@ private struct BigButtonBody: View {
     }
 }
 
-/// 新しい写真が届いたことを知らせる帯(押すと、その写真へ)
+/// 新しい写真が届いた知らせ(仕様書 v2.1 画面4: 画面は切りかえず、トーストを4秒だけ出す。押すとその写真へ)
 struct NewPhotoBanner: View {
     @EnvironmentObject var model: AppModel
+    @State private var visible = false
 
     var body: some View {
-        if !model.newArrivals.isEmpty {
-            Button {
-                model.goToNewest()
-            } label: {
-                HStack(spacing: 10) {
-                    TIcon("photo.badge.plus")
-                    TText("新しい写真 \(model.newArrivals.count) 枚")
-                        .bold()
-                    TText(model.printer.isRunning ? "(印刷が終わったら見られます)" : "押すと見られます")
-                        .font(.subheadline)
+        Group {
+            if visible, !model.newArrivals.isEmpty {
+                Button {
+                    model.goToNewest()
+                } label: {
+                    HStack(spacing: 10) {
+                        TIcon("photo.badge.plus")
+                        TText(text).font(.headline)
+                    }
+                    .foregroundStyle(Kizai.accentInk)
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 12)
+                    .background(Capsule().fill(Kizai.amber))
+                    .shadow(radius: 6)
                 }
-                .font(.title3)
-                .foregroundStyle(.black)
-                .padding(.horizontal, 20)
-                .padding(.vertical, 12)
-                .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Kizai.amber))
-                .shadow(radius: 6)
+                .buttonStyle(.plain)
+                .disabled(model.printer.isRunning)
+                .padding(.top, 16)
+                .transition(.move(edge: .top).combined(with: .opacity))
             }
-            .buttonStyle(.plain)
-            .padding(.top, 8)
-            .transition(.move(edge: .top).combined(with: .opacity))
         }
+        .animation(.easeOut(duration: 0.24), value: visible)
+        .task(id: model.newArrivals.count) {
+            guard !model.newArrivals.isEmpty else { visible = false; return }
+            visible = true
+            try? await Task.sleep(nanoseconds: 4_000_000_000)
+            if !Task.isCancelled { visible = false }
+        }
+    }
+
+    private var text: String {
+        let t = model.newArrivals.last.flatMap { model.store.photo(id: $0) }?.receivedAt.jaTime ?? ""
+        let n = model.newArrivals.count
+        return (n > 1 ? "新しい写真が \(n) 枚届きました" : "新しい写真が届きました") + (t.isEmpty ? "" : " — \(t)")
     }
 }
 
-/// 押すと、3秒間「コピーしました ✓」と出るボタン(押せたことが見て分かるように)
 struct CopyButton: View {
     let title: String
     let action: () -> Void

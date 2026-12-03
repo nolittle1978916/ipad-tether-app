@@ -48,7 +48,7 @@ struct BrowserView: View {
                 LowLevelBanner(model: model, printer: model.printer)
             }
         }
-        .background(Color(uiColor: .systemBackground))
+        .background(Kizai.bgBase)
         .navigationTitle("写真を選ぶ")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -283,11 +283,15 @@ struct ConfirmPrintView: View {
             ScrollView {
                 VStack(spacing: 16) {
                     NewPhotoBanner()
-                    Text("\(model.printMode.label) で \(photos.count) 枚印刷します")
-                        .font(.title2.bold())
-                        .multilineTextAlignment(.center)
-                    Text("フィルムを \(photos.count) 枚使います。点線の中が印刷されます。")
-                        .font(.body)
+                    // 仕様書 v2.1 画面7: 使う枚数は等幅の大きな数字で
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text("フィルムを").font(.title3.weight(.semibold))
+                        Text("\(photos.count)").font(Kizai.gauge(28, weight: .bold)).foregroundStyle(Kizai.amberText)
+                        Text("枚使います").font(.title3.weight(.semibold))
+                    }
+                    Text("印刷される範囲は点線の内側です。端の約2%は切れて印刷されます。(\(model.printMode.label))")
+                        .font(.subheadline)
+                        .foregroundStyle(Kizai.textSecondary)
                         .multilineTextAlignment(.center)
                     ConfirmLevelsView(printer: model.printer, count: photos.count)
                     if photos.count == 1, let p = photos.first {

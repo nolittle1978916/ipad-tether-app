@@ -40,6 +40,8 @@ final class PrintService: ObservableObject, @unchecked Sendable {
     @Published private(set) var infoError = ""
     @Published private(set) var message = ""
     @Published private(set) var lines: [String] = []
+    /// 失敗した1枚について、印刷の命令をまだ送っていなかった(=その1枚のフィルムは使っていない、と言える)
+    @Published private(set) var failedBeforePrint = false
 
     #if DEBUG
     /// 画面の写し(クラウドの iPad で画面を確かめる)専用
@@ -48,6 +50,7 @@ final class PrintService: ObservableObject, @unchecked Sendable {
     }
     func debugPhase(_ p: Phase, running: Bool, current: Int, total: Int, message: String) {
         phase = p; isRunning = running; self.current = current; self.total = total; self.message = message
+        if case .failed = p { failedBeforePrint = true }
     }
     #endif
 
@@ -61,6 +64,10 @@ final class PrintService: ObservableObject, @unchecked Sendable {
     private var stopRequested = false
     /// Link+ との通信は1つずつ(読みに行っている最中に印刷を押されたら、読み終わってから印刷する)
     private let bleQueue = DispatchQueue(label: "linkplus", qos: .userInitiated)
+
+    private func setFailedBeforePrint(_ v: Bool) {
+        DispatchQueue.main.async { [weak self] in self?.failedBeforePrint = v }
+    }
 
     private func add(_ line: String) {
         DispatchQueue.main.async { [weak self] in
@@ -167,6 +174,7 @@ final class PrintService: ObservableObject, @unchecked Sendable {
             DispatchQueue.main.async { [weak self] in self?.current = i + 1 }
             add("―― \(i + 1) / \(jobs.count) 枚目(写真 \(job.photoID)) ――")
             set(.preparing, "\(i + 1) 枚目の画像を作っています")
+            setFailedBeforePrint(true)
             let bytes: [UInt8]
             do {
                 let prep = try PrintImage.prepare(source: job.jpeg, mode: mode, correction: correction, crop: job.crop)
@@ -191,6 +199,8 @@ final class PrintService: ObservableObject, @unchecked Sendable {
                 }
                 self.client = client
                 set(.sending(0), "画像を送っています(\(i + 1) / \(jobs.count) 枚目)")
+                // ここから先で失敗すると、Link+ が印刷を始めたかどうか分からない(フィルムを使ったかもしれない)
+                setFailedBeforePrint(false)
                 let r = try client.run(.print(jpeg: bytes, design: mode == .design))
                 add(el() + "結果: " + r.summary)
                 // 印刷の前に読んだ電池と、印刷のあとのフィルム残りを覚える

@@ -23,7 +23,7 @@ struct GlassBackground: ViewModifier {
         // 案1 機材ふう: ガラスをやめ、ほぼ黒の板に細い線の枠(角は小さめ)
         let r = min(cornerRadius, 12)
         content
-            .background(RoundedRectangle(cornerRadius: r, style: .continuous).fill(Color(uiColor: .systemBackground)))
+            .background(RoundedRectangle(cornerRadius: r, style: .continuous).fill(Kizai.bgPanel))
             .background(RoundedRectangle(cornerRadius: r, style: .continuous).fill(Color.primary.opacity(0.04)))
             .overlay(RoundedRectangle(cornerRadius: r, style: .continuous).stroke(Kizai.line, lineWidth: 1))
     }
@@ -66,7 +66,7 @@ private struct ToolButtonBody: View {
             .minimumScaleFactor(0.8)
             .frame(maxWidth: .infinity, minHeight: small ? 38 : (compact ? 58 : 52), maxHeight: tall ? .infinity : nil)
             .padding(.horizontal, small ? 6 : 10)
-            .foregroundStyle(prominent ? (isEnabled ? Color.black : Color.secondary) : (isEnabled ? (destructive ? Color.red : Color.primary) : Color.secondary))
+            .foregroundStyle(prominent ? (isEnabled ? Kizai.accentInk : Color.secondary) : (isEnabled ? (destructive ? Color.red : Color.primary) : Color.secondary))
             // 案1 機材ふう: 印刷は琥珀色で塗りつぶし、ほかは細い線の枠だけ。押すと琥珀色がにじむ
             .background(
                 RoundedRectangle(cornerRadius: 9, style: .continuous)
@@ -176,7 +176,7 @@ struct LibraryNoteBadge: View {
 }
 
 // MARK: 写真が届く前の見本の絵(0.21.2(31))
-// 写真の画面と同じ場所に出す。右の列には「受け取り中」を出す(SideColumn)
+// 写真の画面と同じ場所に出す。右のレールには「受信中」を出す(Rail)
 
 struct IncomingPreviewScreen: View {
     @EnvironmentObject var model: AppModel
@@ -201,7 +201,7 @@ struct IncomingPreviewScreen: View {
     }
 }
 
-// MARK: G2 写真の画面(案A、NOLI さん 2026-12-03: 印刷される所を画面の高さいっぱいに。ボタンは右の列 SideColumn)
+// MARK: G2 写真の画面(案A、NOLI さん 2026-12-03: 印刷される所を画面の高さいっぱいに。ボタンは右のレール Rail)
 
 struct PhotoScreen: View {
     @EnvironmentObject var model: AppModel
@@ -218,42 +218,5 @@ struct PhotoScreen: View {
         }
         .clipped()
         .background(Color.black)
-    }
-}
-
-/// 右の列の下半分: 写真の画面のボタン(案A)
-struct PhotoSideControls: View {
-    @EnvironmentObject var model: AppModel
-    @Environment(\.turned) private var turned
-    let photo: StoredPhoto
-
-    var body: some View {
-        VStack(spacing: 8) {
-            VStack(spacing: 2) {
-                TText("受け取った時刻").font(.caption2).foregroundStyle(.secondary)
-                TText(photo.receivedAt.jaTime)
-                    .font(Kizai.gauge(turned ? 14 : 20, weight: .medium))
-                    .foregroundStyle(Kizai.amberText)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-            }
-            LibraryNoteBadge(note: model.libraryNote, short: true)
-                .font(.caption2)
-                .multilineTextAlignment(.center)
-            Spacer(minLength: 0)
-            DesignPrintButton(model: model, printer: model.printer, ids: [photo.id], short: true, stacked: true)
-                .frame(height: 96)
-            Button { model.cropTarget = photo } label: { TLabel("切り抜き", systemImage: "crop") }
-                .buttonStyle(ToolButtonStyle())
-            Button { model.showBrowser = true } label: { TLabel("写真一覧", systemImage: "square.grid.2x2") }
-                .buttonStyle(ToolButtonStyle())
-            Button { model.backToWaiting() } label: { TLabel("撮影待ちへ", systemImage: "camera") }
-                .buttonStyle(ToolButtonStyle())
-            TText("点線の中が印刷されます", wrapAt: 6)
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-                .lineLimit(2)
-                .multilineTextAlignment(.center)
-        }
     }
 }
