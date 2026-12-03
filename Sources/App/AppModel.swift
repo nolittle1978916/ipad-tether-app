@@ -1,4 +1,5 @@
 import SwiftUI
+import Combine
 import UIKit
 
 /// 本番アプリ全体の状態。カメラ係・写真の保存係・印刷係をつなぐ。
@@ -15,7 +16,13 @@ final class AppModel: ObservableObject {
     /// G2 に出している写真
     @Published var shownPhotoID: String?
     /// G4(ほかの写真を見る)を開いているか
-    @Published var showBrowser = false
+    @Published var showBrowser = false {
+        // 写真一覧を閉じたら、選んだ写真とページを最初にもどす(iPad を回しただけでは消えないよう、ここで持つ)
+        didSet { if !showBrowser && oldValue { browserSelected = []; browserPage = 0 } }
+    }
+    @Published var browserSelected: [String] = []
+    @Published var browserPage = 0
+    @Published var browserPerPage = 2
     /// 切り抜きの画面で開いている写真
     @Published var cropTarget: StoredPhoto?
     /// 印刷前の確認の窓に出している写真(選んだ順)
@@ -53,6 +60,11 @@ final class AppModel: ObservableObject {
         camera.onPreview = { [weak self] data in
             Task { @MainActor in self?.showIncoming(data) }
         }
+        // カメラとの接続が切れたら、見本の絵を消す(受け取り中のまま残らないように)
+        stateWatch = camera.$state.sink { [weak self] st in
+            guard st != .connected else { return }
+            Task { @MainActor in self?.clearIncoming() }
+        }
         dimTimer = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.checkDim() }
         }
@@ -76,16 +88,25 @@ final class AppModel: ObservableObject {
     /// 大きい写真が届く前に出す、カメラの小さな見本の絵(0.21.2(31))
     @Published var incomingPreview: UIImage?
     private var incomingTimer: Timer?
+    private var incomingSeq = 0
+    private var stateWatch: AnyCancellable?
 
     func showIncoming(_ data: Data) {
         guard !isBusy, let img = UIImage(data: data) else { return }
         wake()
+        incomingSeq += 1
         incomingPreview = img
         incomingTimer?.invalidate()
-        // 届かなかったときに、見本の絵が出たままにならないように(30秒で消す)
-        incomingTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: false) { [weak self] _ in
-            Task { @MainActor in self?.incomingPreview = nil }
+        // 届かなかったときに、見本の絵が出たままにならないように(20秒で消す)
+        incomingTimer = Timer.scheduledTimer(withTimeInterval: 20, repeats: false) { [weak self] _ in
+            Task { @MainActor in self?.clearIncoming() }
         }
+    }
+
+    /// 見本の絵を消す(押したとき・切れたとき・時間切れ)
+    func clearIncoming() {
+        incomingTimer?.invalidate()
+        incomingPreview = nil
     }
 
     func receive(_ data: Data) {
@@ -107,6 +128,7 @@ final class AppModel: ObservableObject {
         // 0.21.2(31): 画面に出す大きさの絵を、先に裏で作ってから画面を切りかえる
         // (切りかえてから作ると、灰色の待ちの絵が一瞬出るため。その間は見本の絵を出したままにする)
         let t0 = Date()
+        let seqAtArrival = incomingSeq
         Task { @MainActor [weak self] in
             let cg = await Task.detached(priority: .userInitiated) { PrintImage.decode(data, maxPixel: 2400) }.value
             guard let self = self else { return }
@@ -114,8 +136,8 @@ final class AppModel: ObservableObject {
                 ImageCache.shared.setObject(UIImage(cgImage: cg), forKey: "\(p.id)-2400" as NSString)
             }
             self.camera.note(String(format: "画面に出す絵を作りました(%.2f 秒)", Date().timeIntervalSince(t0)))
-            self.incomingPreview = nil
-            self.incomingTimer?.invalidate()
+            // この写真のあとに次の写真の見本が出ていたら、それは消さない
+            if self.incomingSeq == seqAtArrival { self.clearIncoming() }
             self.wake()
             if self.isBusy {
                 self.newArrivals.append(p.id)

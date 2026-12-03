@@ -149,7 +149,12 @@ final class CameraService: ObservableObject, @unchecked Sendable {
     }
 
     /// カメラとの接続を切る。カメラに「会話を終えます」を送ってから切る(テスト11で効き目を確かめる)
+    /// 設定を変えたあとの、つなぎ直しの予定(「接続を切る」を押したら取り消す)
+    private var pendingRestart: DispatchWorkItem?
+
     func stop() {
+        pendingRestart?.cancel()
+        pendingRestart = nil
         guard isOn else { return }
         isOn = false
         note("カメラとの接続を切ります(会話を終えると伝えてから切ります)")
@@ -174,9 +179,16 @@ final class CameraService: ObservableObject, @unchecked Sendable {
             note("設定を変えました(\(what))。次につなぐときから使います")
             return
         }
-        note("設定を変えました(\(what))。新しい設定で、カメラとつなぎ直します")
+        // カメラの電源が切られた直後(20秒休んでいる間)は、すぐ探すとカメラの電源が落ちなくなるので、20秒待ってからつなぐ
+        let wait: Double = state == .cameraOff ? 20 : 1.5
+        note(String(format: "設定を変えました(%@)。新しい設定で、%.0f 秒後にカメラとつなぎ直します", what, wait))
         stop()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in self?.start() }
+        let item = DispatchWorkItem { [weak self] in
+            self?.pendingRestart = nil
+            self?.start()
+        }
+        pendingRestart = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + wait, execute: item)
     }
 
     func copyLog() {

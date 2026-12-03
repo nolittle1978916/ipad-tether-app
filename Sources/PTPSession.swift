@@ -390,17 +390,20 @@ final class PTPSession: @unchecked Sendable {
         }
     }
 
-    private func readU16Prop(_ cmd: PTPLink, _ prop: UInt16) async -> UInt16? {
-        guard let r = try? await transact(cmd, op: 0x1015, params: [UInt32(prop)], timeout: 6), r.code == 0x2001, r.data.count >= 2 else { return nil }
+    /// 読めなかった(カメラが断った)ときは nil。通信が切れた・返事がないときは、会話を終えるため投げる
+    private func readU16Prop(_ cmd: PTPLink, _ prop: UInt16) async throws -> UInt16? {
+        let r = try await transact(cmd, op: 0x1015, params: [UInt32(prop)], timeout: 6)
+        guard r.code == 0x2001, r.data.count >= 2 else { return nil }
         return UInt16(r.data[0]) | (UInt16(r.data[1]) << 8)
     }
 
-    private func writeU16Prop(_ cmd: PTPLink, _ prop: UInt16, _ value: UInt16) async -> PTPResult? {
+    /// 通信が切れた・返事がないときは、会話を終えるため投げる(つながっている表示のまま止まらないように)
+    private func writeU16Prop(_ cmd: PTPLink, _ prop: UInt16, _ value: UInt16) async throws -> PTPResult? {
         do {
             return try await transactOut(cmd, op: 0x1016, params: [UInt32(prop)], payload: [UInt8(value & 0xFF), UInt8(value >> 8)], timeout: 8)
         } catch {
-            log("設定項目 \(PTPNames.hex16(prop)) を書けませんでした: \(error)")
-            return nil
+            log("設定項目 \(PTPNames.hex16(prop)) を書けませんでした: \(error)。会話をやり直します")
+            throw error
         }
     }
 
@@ -417,8 +420,8 @@ final class PTPSession: @unchecked Sendable {
     /// 0xD20C(SD カードへの記録)を読み、設定で選ばれていれば書く。
     /// 書けなかったときは、富士の「操作の優先」0xD207 を PC(2)にして もう一度書き、優先は元の値にもどす
     /// (優先を PC のままにすると、カメラ側のダイヤルが効かなくなるおそれがあるため。推測)。
-    private func applyCardRecord(_ cmd: PTPLink) async {
-        let before = await readU16Prop(cmd, 0xD20C)
+    private func applyCardRecord(_ cmd: PTPLink) async throws {
+        let before = try await readU16Prop(cmd, 0xD20C)
         log("【SDカードへの記録】カメラの今の値(0xD20C): " + (before.map { PTPSession.cardRecordText($0) } ?? "読めませんでした"))
         let target = UInt16(clamping: config.cardRecord)
         guard config.cardRecord != 0 else {
@@ -429,21 +432,30 @@ final class PTPSession: @unchecked Sendable {
             log("【SDカードへの記録】すでに選んだ値です。書きかえません")
             return
         }
-        var r = await writeU16Prop(cmd, 0xD20C, target)
+        var r = try await writeU16Prop(cmd, 0xD20C, target)
         log("【SDカードへの記録】\(PTPSession.cardRecordText(target)) に書きかえ: 返事 " + (r.map { codeText($0) } ?? "なし"))
         if r?.code != 0x2001 {
-            let prio = await readU16Prop(cmd, 0xD207)
-            log("【SDカードへの記録】操作の優先(0xD207)の今の値: " + (prio.map { String($0) } ?? "読めませんでした") + "。PC(2)にして、もう一度書きます")
-            let pr = await writeU16Prop(cmd, 0xD207, 2)
-            log("【SDカードへの記録】操作の優先を PC に: 返事 " + (pr.map { codeText($0) } ?? "なし"))
-            r = await writeU16Prop(cmd, 0xD20C, target)
-            log("【SDカードへの記録】もう一度書きかえ: 返事 " + (r.map { codeText($0) } ?? "なし"))
-            if let p = prio, p != 2 {
-                let back = await writeU16Prop(cmd, 0xD207, p)
-                log("【SDカードへの記録】操作の優先を元(\(p))にもどす: 返事 " + (back.map { codeText($0) } ?? "なし"))
+            // 優先(0xD207)は、元の値を読めたときだけ変える(元にもどせないと、カメラのダイヤルが効かなくなるおそれ。推測)
+            if let prio = try await readU16Prop(cmd, 0xD207) {
+                log("【SDカードへの記録】操作の優先(0xD207)の今の値: \(prio)。PC(2)にして、もう一度書きます")
+                let pr = try await writeU16Prop(cmd, 0xD207, 2)
+                log("【SDカードへの記録】操作の優先を PC に: 返事 " + (pr.map { codeText($0) } ?? "なし"))
+                do {
+                    r = try await writeU16Prop(cmd, 0xD20C, target)
+                    log("【SDカードへの記録】もう一度書きかえ: 返事 " + (r.map { codeText($0) } ?? "なし"))
+                } catch {
+                    // 通信が切れていたら、もどす命令も届かない。次につないだときに、優先の値を記録に出して分かるようにする
+                    throw error
+                }
+                if prio != 2 {
+                    let back = try await writeU16Prop(cmd, 0xD207, prio)
+                    log("【SDカードへの記録】操作の優先を元(\(prio))にもどす: 返事 " + (back.map { codeText($0) } ?? "なし"))
+                }
+            } else {
+                log("【SDカードへの記録】操作の優先(0xD207)を読めないので、優先は変えずにあきらめます")
             }
         }
-        let after = await readU16Prop(cmd, 0xD20C)
+        let after = try await readU16Prop(cmd, 0xD20C)
         log("【SDカードへの記録】書いたあとの値: " + (after.map { PTPSession.cardRecordText($0) } ?? "読めませんでした") + (after == target ? " → 設定できました" : " → 設定できていません"))
     }
 
@@ -598,7 +610,7 @@ final class PTPSession: @unchecked Sendable {
 
             // 4b. SD カードへの記録(富士の設定項目 0xD20C)。0.21.2 の試し
             if supportedProps.contains(0xD20C) {
-                await applyCardRecord(cmd)
+                try await applyCardRecord(cmd)
             } else if config.cardRecord != 0 {
                 log("【SDカードへの記録】このカメラの接続では、設定項目 0xD20C がありません。設定できません")
             }
@@ -756,7 +768,7 @@ final class PTPSession: @unchecked Sendable {
                         }
                     }
                     guard pollOK, !powerOff else { break }
-                    if fujiChanged { listBurst = 5 }
+                    if fujiChanged { listBurst = max(5, Int((10 / max(config.pollSeconds, 0.1)).rounded())) }  // 変化のあと約10秒は一覧を読む
                     if config.listOnlyOnChange && fujiEventsOn && listBurst <= 0 {
                         if !listSkipNoted {
                             listSkipNoted = true
@@ -1094,7 +1106,7 @@ final class PTPSession: @unchecked Sendable {
             }
             if config.previewThumb {
                 let tt = Date()
-                if let th = try? await transact(cmd, op: 0x100A, params: [handle], timeout: 5) {
+                if let th = try? await transact(cmd, op: 0x100A, params: [handle], timeout: 30) {  // 短いと、待ち切れずに通信を切ってしまい、写真の受け取りまで失敗するため
                     let ok = th.code == 0x2001 && th.data.count >= 2 && th.data[0] == 0xFF && th.data[1] == 0xD8
                     log(String(format: "小さな見本の絵(GetThumb): 返事 %@、%d バイト、%.2f 秒%@", codeText(th), th.data.count, Date().timeIntervalSince(tt), ok ? "。先に出します" : "。JPEG ではないので出しません"))
                     if ok { onPreview(Data(th.data)) }

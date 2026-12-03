@@ -64,7 +64,7 @@ struct SettingsView: View {
                         .font(.footnote).foregroundStyle(.secondary)
                     Toggle("受け取ったら、カメラに「受け取り済み」を伝える", isOn: $freeAfterReceive)
                         .onChange(of: freeAfterReceive) { _, v in camera.restartForSettings("受け取り済みを伝える: \(v ? "オン" : "オフ")") }
-                    Text(freeAfterReceive ? "オン(おすすめ):写真を受け取るたびにカメラに伝えるので、撮ったあとでもカメラの電源スイッチで電源が落ちます。無線でつないでいる間、カメラは SD カードに記録しないので、カードの写真が消えることはありません。切りかえると、アプリが自分でカメラとつなぎ直します。" : "オフ:撮ったあとにカメラの電源スイッチを切っても、カメラの電源が落ちなくなります(カメラが「渡す待ち」の写真を持ったままになるため)。ふだんはオンにしてください。切りかえると、アプリが自分でカメラとつなぎ直します。")
+                    Text(freeAfterReceive ? "オン(おすすめ):写真を受け取るたびにカメラに伝えるので、撮ったあとでもカメラの電源スイッチで電源が落ちます。「SDカードにも記録」をオンにしているときに、カードの写真が消えないかは、まだ確かめ中です。切りかえると、アプリが自分でカメラとつなぎ直します。" : "オフ:撮ったあとにカメラの電源スイッチを切っても、カメラの電源が落ちなくなります(カメラが「渡す待ち」の写真を持ったままになるため)。ふだんはオンにしてください。切りかえると、アプリが自分でカメラとつなぎ直します。")
                         .font(.footnote).foregroundStyle(freeAfterReceive ? Color.secondary : Color.orange)
                     Toggle("写真が届く前に、小さな見本の絵を先に出す", isOn: $previewThumb)
                         .onChange(of: previewThumb) { _, v in camera.restartForSettings("見本の絵を先に出す: \(v ? "オン" : "オフ")") }
@@ -73,7 +73,7 @@ struct SettingsView: View {
                     Toggle("SDカードにも RAW+JPEG を記録させる(試し)", isOn: $cardRecordRawJpeg)
                         .id("cardRecord")
                         .onChange(of: cardRecordRawJpeg) { _, v in camera.restartForSettings("SDカードにも RAW+JPEG: \(v ? "オン" : "オフ")") }
-                    Text(cardRecordRawJpeg ? "オン:つなぐたびに、カメラに「SDカードにも RAW+JPEG を記録して」と頼みます。うまくいくかは、まだ確かめていません。消えてもいい試し撮りで、カードに残るかを確かめてください。切りかえると、アプリが自分でカメラとつなぎ直します。" : "オフ:カメラの設定のまま触りません(無線でつないでいる間は、カードに記録されません)。切りかえると、アプリが自分でカメラとつなぎ直します。")
+                    Text(cardRecordRawJpeg ? "オン:つなぐたびに、カメラに「SDカードにも RAW+JPEG を記録して」と頼みます。うまくいくかは、まだ確かめていません。消えてもいい試し撮りで、カードに残るかを確かめてください。切りかえると、アプリが自分でカメラとつなぎ直します。" : "オフ:カメラの設定のまま触りません(前にオンにしてカメラの設定が変わっていれば、カードへの記録は続きます)。切りかえると、アプリが自分でカメラとつなぎ直します。")
                         .font(.footnote).foregroundStyle(cardRecordRawJpeg ? Color.orange : Color.secondary)
                 }
 

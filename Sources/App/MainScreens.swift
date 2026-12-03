@@ -11,7 +11,7 @@ struct RootView: View {
             RootContent(model: model, store: model.store, camera: model.camera, printer: model.printer)
         }
             .environmentObject(model)
-            .tint(Kizai.amber)
+            .tint(Kizai.amberText)
             .onAppear {
                 if UIShotFlag.on { UIShotFlag.setUp(model); return }
                 model.startCamera()

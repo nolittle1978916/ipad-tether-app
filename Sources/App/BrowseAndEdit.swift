@@ -6,10 +6,16 @@ import UIKit
 struct BrowserView: View {
     @EnvironmentObject var model: AppModel
     @ObservedObject var store: PhotoStore
-    @State private var perPage = 2
-    @State private var page = 0
-    /// 選んだ写真(選んだ順)
-    @State private var selected: [String] = []
+    // 選んだ写真(選んだ順)・ページ・見え方は AppModel に持つ(iPad を回しても消えないように)
+    private var perPage: Int { model.browserPerPage }
+    private var page: Int {
+        get { model.browserPage }
+        nonmutating set { model.browserPage = newValue }
+    }
+    private var selected: [String] {
+        get { model.browserSelected }
+        nonmutating set { model.browserSelected = newValue }
+    }
 
     /// 新しい順
     private var photos: [StoredPhoto] { Array(store.photos.reversed()) }
@@ -25,9 +31,9 @@ struct BrowserView: View {
                 Text("まだ写真がありません").font(.title2).foregroundStyle(.secondary)
                 Spacer()
             } else {
-                TabView(selection: $page) {
+                TabView(selection: $model.browserPage) {
                     ForEach(Array(pages.enumerated()), id: \.offset) { i, group in
-                        PageView(group: group, selected: $selected)
+                        PageView(group: group, selected: $model.browserSelected)
                             .tag(i)
                     }
                 }
@@ -47,7 +53,7 @@ struct BrowserView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .principal) {
-                Picker("見え方", selection: $perPage) {
+                Picker("見え方", selection: $model.browserPerPage) {
                     Text("2枚ずつ").tag(2)
                     Text("1枚ずつ").tag(1)
                 }

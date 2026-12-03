@@ -22,18 +22,14 @@ struct TurnedContainer<Content: View>: View {
     @ViewBuilder var content: () -> Content
 
     var body: some View {
+        // 中身は1つだけにして、大きさと回し方だけを変える(iPad を回しても、切り抜きの途中や選んだ写真が消えないように)
         GeometryReader { g in
             let portrait = g.size.height > g.size.width
-            if portrait {
-                content()
-                    .environment(\.turned, true)
-                    .frame(width: g.size.height, height: g.size.width)
-                    .rotationEffect(.degrees(90))
-                    .frame(width: g.size.width, height: g.size.height)
-            } else {
-                content()
-                    .environment(\.turned, false)
-            }
+            content()
+                .environment(\.turned, portrait)
+                .frame(width: portrait ? g.size.height : g.size.width, height: portrait ? g.size.width : g.size.height)
+                .rotationEffect(.degrees(portrait ? 90 : 0))
+                .frame(width: g.size.width, height: g.size.height)
         }
         .background(Color(uiColor: .systemBackground).ignoresSafeArea())
     }
@@ -51,10 +47,31 @@ struct TText: View {
         self.wrapAt = wrapAt
     }
 
+    /// 折り返し。英数字のつながり(IP の住所 172.20.10.1 など)は、途中で切らない
     private var lines: [String] {
-        let chars = Array(text)
-        guard let n = wrapAt, n > 0, chars.count > n else { return [text] }
-        return stride(from: 0, to: chars.count, by: n).map { String(chars[$0..<min($0 + n, chars.count)]) }
+        guard let n = wrapAt, n > 0, text.count > n else { return [text] }
+        var tokens: [String] = []
+        var run = ""
+        for ch in text {
+            if ch.isASCII && (ch.isLetter || ch.isNumber || ".:/-+%_".contains(ch)) {
+                run.append(ch)
+            } else {
+                if !run.isEmpty { tokens.append(run); run = "" }
+                tokens.append(String(ch))
+            }
+        }
+        if !run.isEmpty { tokens.append(run) }
+        var out: [String] = []
+        var cur = ""
+        for t in tokens {
+            if !cur.isEmpty && cur.count + t.count > n {
+                out.append(cur)
+                cur = ""
+            }
+            cur += t
+        }
+        if !cur.isEmpty { out.append(cur) }
+        return out
     }
 
     var body: some View {

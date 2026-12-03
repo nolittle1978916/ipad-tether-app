@@ -114,7 +114,7 @@ struct CameraStatusPill: View {
 /// 大きめのボタン
 struct BigButtonStyle: ButtonStyle {
     var prominent = false
-    var tint: Color = Kizai.amber
+    var tint: Color = Kizai.amberText
 
     func makeBody(configuration: Configuration) -> some View {
         BigButtonBody(configuration: configuration, prominent: prominent, tint: tint)
@@ -138,7 +138,8 @@ private struct BigButtonBody: View {
             // 案1 機材ふう: 塗りつぶしは強い色のボタンだけ。ほかは細い線の枠
             .background(
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(prominent ? t.opacity(isEnabled ? 1 : 0.45) : t.opacity(configuration.isPressed ? 0.18 : 0))
+                    // 塗りつぶしは明るい琥珀色(黒い文字が読める)。枠だけのときは、文字の色(明るい表示では濃い色)
+                    .fill(prominent ? (isEnabled ? Kizai.amber : Color.secondary.opacity(0.3)) : t.opacity(configuration.isPressed ? 0.18 : 0))
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 10, style: .continuous)

@@ -60,17 +60,17 @@ private struct ToolButtonBody: View {
             .minimumScaleFactor(0.8)
             .frame(maxWidth: .infinity, minHeight: compact ? 58 : 52, maxHeight: tall ? .infinity : nil)
             .padding(.horizontal, 10)
-            .foregroundStyle(prominent ? Color.black.opacity(isEnabled ? 1 : 0.5) : (isEnabled ? Color.primary : Color.secondary))
+            .foregroundStyle(prominent ? (isEnabled ? Color.black : Color.secondary) : (isEnabled ? Color.primary : Color.secondary))
             // 案1 機材ふう: 印刷は琥珀色で塗りつぶし、ほかは細い線の枠だけ。押すと琥珀色がにじむ
             .background(
                 RoundedRectangle(cornerRadius: 9, style: .continuous)
                     .fill(prominent
-                          ? Kizai.amber.opacity(isEnabled ? (configuration.isPressed ? 0.7 : 1) : 0.35)
+                          ? (isEnabled ? Kizai.amber.opacity(configuration.isPressed ? 0.7 : 1) : Color.secondary.opacity(0.22))
                           : Kizai.amber.opacity(configuration.isPressed ? 0.22 : 0))
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .stroke(prominent ? Color.clear : Kizai.line, lineWidth: 1)
+                    .stroke(prominent && isEnabled ? Color.clear : Kizai.line, lineWidth: 1)
             )
             .shadow(color: prominent && isEnabled ? Kizai.amber.opacity(0.35) : .clear, radius: 12)
             .scaleEffect(configuration.isPressed ? 0.97 : 1)
@@ -164,6 +164,7 @@ struct LibraryNoteBadge: View {
 // 写真の画面と同じ並び(左に写真、右に幅 200 の列)。列には「受け取り中」だけを出す
 
 struct IncomingPreviewScreen: View {
+    @EnvironmentObject var model: AppModel
     let image: UIImage
 
     var body: some View {
@@ -194,6 +195,9 @@ struct IncomingPreviewScreen: View {
             .frame(width: geo.size.width, height: geo.size.height)
         }
         .background(Color(uiColor: .systemBackground))
+        // 押すと、見本の絵を閉じて元の画面にもどる
+        .contentShape(Rectangle())
+        .onTapGesture { model.clearIncoming() }
     }
 }
 
@@ -273,7 +277,7 @@ struct PhotoScreen: View {
                 Text("受け取った時刻").font(.caption).foregroundStyle(.secondary)
                 Text(photo.receivedAt.jaTime)
                     .font(Kizai.gauge(22, weight: .medium))
-                    .foregroundStyle(Kizai.amber)
+                    .foregroundStyle(Kizai.amberText)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
                 LibraryNoteBadge(note: model.libraryNote)
@@ -307,7 +311,7 @@ struct PhotoScreen: View {
                     TText(photo.receivedAt.jaTime)
                         // 縦向き(文字を縦に並べる)のときは、列に収まるよう小さめ
                         .font(Kizai.gauge(turned ? 17 : 26, weight: .medium))
-                        .foregroundStyle(Kizai.amber)
+                        .foregroundStyle(Kizai.amberText)
                 }
                 LibraryNoteBadge(note: model.libraryNote)
                     .multilineTextAlignment(.center)
