@@ -59,7 +59,7 @@ enum UIShotFlag {
             model.pendingPrint = Array(ids.suffix(1)); model.showConfirm = true
         case "confirm3":
             model.pendingPrint = Array(ids.suffix(3)); model.showConfirm = true
-        case "settings":
+        case "settings", "settings-camera":
             model.showSettings = true
         case "printing":
             if let id = ids.last { model.show(id) }

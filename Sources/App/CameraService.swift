@@ -88,6 +88,8 @@ final class CameraService: ObservableObject, @unchecked Sendable {
         note(opts.listOnlyOnChange ? "【試し】写真の一覧は、カメラの変化があったときだけ読みます" : "写真の一覧は、2秒ごとに読みます(これまでどおり)")
         opts.freeAfterReceive = UserDefaults.standard.object(forKey: "freeAfterReceive") as? Bool ?? true
         note(opts.freeAfterReceive ? "写真を受け取ったら、カメラに「受け取り済み」を伝えます" : "写真を受け取っても、カメラに「受け取り済み」は伝えません(設定でオフ。撮ったあとは電源スイッチで落ちません)")
+        opts.cardRecord = (UserDefaults.standard.object(forKey: "cardRecordRawJpeg") as? Bool ?? false) ? 1 : 0
+        note(opts.cardRecord == 1 ? "【試し】つないだら、カメラに「SDカードにも RAW+JPEG を記録」を頼みます" : "SDカードへの記録の設定は、カメラのまま触りません(読んで記録に書くだけ)")
         opts.tracePolls = true   // 0.20.5: 返事が遅い・普通でないときだけ記録(電源が落ちない件の調べもの)
         let k = CameraKeeper(options: opts)
         k.discover = { [weak self] found, gaveUp in

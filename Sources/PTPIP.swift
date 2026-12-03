@@ -274,6 +274,18 @@ enum PTPIPCodec {
         return Data(w.bytes)
     }
 
+    /// USB と同じ形の「データ」コンテナ(種類2)。SetDevicePropValue などで、命令のすぐあとに送る
+    static func usbData(op: UInt16, tid: UInt32, payload: [UInt8]) -> Data {
+        var w = ByteWriter()
+        w.u32(UInt32(12 + payload.count))
+        w.u16(2)
+        w.u16(op)
+        w.u32(tid)
+        var bytes = w.bytes
+        bytes.append(contentsOf: payload)
+        return Data(bytes)
+    }
+
     static func probeResponse() -> Data { packet(.probeResponse, []) }
 
     static func parseInitCommandAck(_ payload: [UInt8]) throws -> (connection: UInt32, name: String) {

@@ -172,6 +172,10 @@ final class PTPSession: @unchecked Sendable {
         /// 富士のカメラは受け取った写真を「渡す待ちの列」に抱えたままにし、列が空でないと電源が落ちない、という見当を確かめるため。
         /// 同じ富士の X-H2S(ケーブル)では、列から外しても SD カードの写真は消えなかったという記録がある。無線の X-H2 では未確認
         var freeAfterReceive: Bool = true
+        /// 0.21.2 の試し: 無線でつないでいる間も、カメラに SD カードへ記録させる(富士の設定項目 0xD20C「カードへの記録」)。
+        /// 0 = 触らない(読んで記録に書くだけ)、1 = RAW+JPEG、2 = RAW だけ、3 = JPEG だけ、4 = 記録しない。
+        /// 値の意味は富士の開発キット(XSDK_SetMediaRecord)の資料による。X-H2 の無線で効くかは未確認
+        var cardRecord: Int = 0
     }
 
     private enum LoopItem: Sendable {
@@ -358,6 +362,87 @@ final class PTPSession: @unchecked Sendable {
         }
     }
 
+    /// データを送る命令(SetDevicePropValue など)。USB と同じ形のコンテナのときだけ使える。
+    private func transactOut(_ link: PTPLink, op: UInt16, params: [UInt32], payload: [UInt8], timeout: TimeInterval = 10) async throws -> PTPResult {
+        guard usbStyle else { throw PTPError.protocolError("この接続の形では、データを送る命令に対応していません") }
+        let id = nextTid()
+        try await link.send(PTPIPCodec.usbCommand(op: op, tid: id, params: params))
+        try await link.send(PTPIPCodec.usbData(op: op, tid: id, payload: payload))
+        while true {
+            let p = try await link.nextPacket(timeout: timeout)
+            let ctype = UInt16(p.type & 0xFFFF)
+            let code = UInt16((p.type >> 16) & 0xFFFF)
+            let body = p.payload.count >= 4 ? Array(p.payload.dropFirst(4)) : []
+            if ctype == 3 {
+                var ps: [UInt32] = []
+                var i = 0
+                while i + 4 <= body.count {
+                    ps.append(UInt32(body[i]) | (UInt32(body[i + 1]) << 8) | (UInt32(body[i + 2]) << 16) | (UInt32(body[i + 3]) << 24))
+                    i += 4
+                }
+                return PTPResult(code: code, params: ps, data: [])
+            }
+            log("設定の書き込みの途中に、想定外のコンテナ(種類 \(ctype))が来ました: " + PTPNames.hexBytes(p.payload))
+        }
+    }
+
+    private func readU16Prop(_ cmd: PTPLink, _ prop: UInt16) async -> UInt16? {
+        guard let r = try? await transact(cmd, op: 0x1015, params: [UInt32(prop)], timeout: 6), r.code == 0x2001, r.data.count >= 2 else { return nil }
+        return UInt16(r.data[0]) | (UInt16(r.data[1]) << 8)
+    }
+
+    private func writeU16Prop(_ cmd: PTPLink, _ prop: UInt16, _ value: UInt16) async -> PTPResult? {
+        do {
+            return try await transactOut(cmd, op: 0x1016, params: [UInt32(prop)], payload: [UInt8(value & 0xFF), UInt8(value >> 8)], timeout: 8)
+        } catch {
+            log("設定項目 \(PTPNames.hex16(prop)) を書けませんでした: \(error)")
+            return nil
+        }
+    }
+
+    static func cardRecordText(_ v: UInt16) -> String {
+        switch v {
+        case 1: return "1(RAW+JPEG を記録)"
+        case 2: return "2(RAW だけ記録)"
+        case 3: return "3(JPEG だけ記録)"
+        case 4: return "4(記録しない)"
+        default: return "\(v)(意味が分かりません)"
+        }
+    }
+
+    /// 0xD20C(SD カードへの記録)を読み、設定で選ばれていれば書く。
+    /// 書けなかったときは、富士の「操作の優先」0xD207 を PC(2)にして もう一度書き、優先は元の値にもどす
+    /// (優先を PC のままにすると、カメラ側のダイヤルが効かなくなるおそれがあるため。推測)。
+    private func applyCardRecord(_ cmd: PTPLink) async {
+        let before = await readU16Prop(cmd, 0xD20C)
+        log("【SDカードへの記録】カメラの今の値(0xD20C): " + (before.map { PTPSession.cardRecordText($0) } ?? "読めませんでした"))
+        let target = UInt16(clamping: config.cardRecord)
+        guard config.cardRecord != 0 else {
+            log("【SDカードへの記録】設定は「触らない」なので、読むだけにします")
+            return
+        }
+        if before == target {
+            log("【SDカードへの記録】すでに選んだ値です。書きかえません")
+            return
+        }
+        var r = await writeU16Prop(cmd, 0xD20C, target)
+        log("【SDカードへの記録】\(PTPSession.cardRecordText(target)) に書きかえ: 返事 " + (r.map { codeText($0) } ?? "なし"))
+        if r?.code != 0x2001 {
+            let prio = await readU16Prop(cmd, 0xD207)
+            log("【SDカードへの記録】操作の優先(0xD207)の今の値: " + (prio.map { String($0) } ?? "読めませんでした") + "。PC(2)にして、もう一度書きます")
+            let pr = await writeU16Prop(cmd, 0xD207, 2)
+            log("【SDカードへの記録】操作の優先を PC に: 返事 " + (pr.map { codeText($0) } ?? "なし"))
+            r = await writeU16Prop(cmd, 0xD20C, target)
+            log("【SDカードへの記録】もう一度書きかえ: 返事 " + (r.map { codeText($0) } ?? "なし"))
+            if let p = prio, p != 2 {
+                let back = await writeU16Prop(cmd, 0xD207, p)
+                log("【SDカードへの記録】操作の優先を元(\(p))にもどす: 返事 " + (back.map { codeText($0) } ?? "なし"))
+            }
+        }
+        let after = await readU16Prop(cmd, 0xD20C)
+        log("【SDカードへの記録】書いたあとの値: " + (after.map { PTPSession.cardRecordText($0) } ?? "読めませんでした") + (after == target ? " → 設定できました" : " → 設定できていません"))
+    }
+
     private func codeText(_ r: PTPResult) -> String {
         let n = PTPNames.response(r.code)
         return PTPNames.hex16(r.code) + (n.isEmpty ? "" : "(\(n))")
@@ -505,6 +590,13 @@ final class PTPSession: @unchecked Sendable {
                         log("設定項目 \(PTPNames.hex16(prop)) の今の値: \(codeText(r))、" + PTPNames.hexBytes(r.data))
                     }
                 }
+            }
+
+            // 4b. SD カードへの記録(富士の設定項目 0xD20C)。0.21.2 の試し
+            if supportedProps.contains(0xD20C) {
+                await applyCardRecord(cmd)
+            } else if config.cardRecord != 0 {
+                log("【SDカードへの記録】このカメラの接続では、設定項目 0xD20C がありません。設定できません")
             }
 
             // 5. いまカメラにある写真の一覧(最初の状態として覚える)
@@ -993,6 +1085,7 @@ final class PTPSession: @unchecked Sendable {
             let isJPEG = o.format == 0x3801 || lower.hasSuffix(".jpg") || lower.hasSuffix(".jpeg") || o.filename.isEmpty
             guard isJPEG else {
                 log("JPEG ではないので、受け取りません(RAW などは対象外)")
+                await freeFromQueue(cmd, handle: handle, name: o.filename)
                 return 0
             }
             let t0 = Date()

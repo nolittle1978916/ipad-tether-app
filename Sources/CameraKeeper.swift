@@ -35,6 +35,8 @@ final class CameraKeeper: @unchecked Sendable {
         var listOnlyOnChange = false
         /// 0.21.1 の試し: 受け取ったら、カメラに「受け取り済み」を伝える
         var freeAfterReceive = true
+        /// 0.21.2 の試し: SD カードへの記録(0 = 触らない、1 = RAW+JPEG)
+        var cardRecord = 0
         /// 電源オフの合図のあと、探すのを休む秒数(すぐ探すと、カメラが電源を落とせないため。テスト10・11で確かめた)
         var quietAfterPowerOff: Double = 20
     }
@@ -160,6 +162,7 @@ final class CameraKeeper: @unchecked Sendable {
         cfg.powerOffOnBusy = options.powerOffOnBusy
         cfg.listOnlyOnChange = options.listOnlyOnChange
         cfg.freeAfterReceive = options.freeAfterReceive
+        cfg.cardRecord = options.cardRecord
         cfg.maxFujiChangeLogs = 400
         cfg.previousHandles = lastHandles
         cfg.pollTimeout = options.pollTimeout

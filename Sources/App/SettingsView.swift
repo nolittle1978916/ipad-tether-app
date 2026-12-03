@@ -9,6 +9,7 @@ struct SettingsView: View {
     @State private var confirmDelete = false
     @AppStorage("listOnlyOnChange") private var listOnlyOnChange = true
     @AppStorage("freeAfterReceive") private var freeAfterReceive = true
+    @AppStorage("cardRecordRawJpeg") private var cardRecordRawJpeg = false
 
     private var version: String {
         let v = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
@@ -18,6 +19,7 @@ struct SettingsView: View {
 
     var body: some View {
         NavigationStack {
+            ScrollViewReader { proxy in
             Form {
                 Section("印刷") {
                     Picker("色の補正", selection: $model.correctionRaw) {
@@ -61,6 +63,10 @@ struct SettingsView: View {
                     Toggle("受け取ったら、カメラに「受け取り済み」を伝える", isOn: $freeAfterReceive)
                     Text(freeAfterReceive ? "オン(おすすめ):写真を受け取るたびにカメラに伝えるので、撮ったあとでもカメラの電源スイッチで電源が落ちます。無線でつないでいる間、カメラは SD カードに記録しないので、カードの写真が消えることはありません。切りかえたら、カメラとの接続をいったん切って、つなぎ直してください。" : "オフ:撮ったあとにカメラの電源スイッチを切っても、カメラの電源が落ちなくなります(カメラが「渡す待ち」の写真を持ったままになるため)。ふだんはオンにしてください。切りかえたら、カメラとの接続をいったん切って、つなぎ直してください。")
                         .font(.footnote).foregroundStyle(freeAfterReceive ? Color.secondary : Color.orange)
+                    Toggle("SDカードにも RAW+JPEG を記録させる(試し)", isOn: $cardRecordRawJpeg)
+                        .id("cardRecord")
+                    Text(cardRecordRawJpeg ? "オン:つなぐたびに、カメラに「SDカードにも RAW+JPEG を記録して」と頼みます。うまくいくかは、まだ確かめていません。消えてもいい試し撮りで、カードに残るかを確かめてください。切りかえたら、カメラとの接続をいったん切って、つなぎ直してください。" : "オフ:カメラの設定のまま触りません(無線でつないでいる間は、カードに記録されません)。切りかえたら、カメラとの接続をいったん切って、つなぎ直してください。")
+                        .font(.footnote).foregroundStyle(cardRecordRawJpeg ? Color.orange : Color.secondary)
                 }
 
                 Section("点検") {
@@ -93,6 +99,14 @@ struct SettingsView: View {
                 Button("やめる", role: .cancel) {}
             } message: {
                 Text("写真アプリに保存した写真は消えません。元には戻せません。")
+            }
+            .task {
+                // 画面の写し(開発用)で、カメラの設定のところまで送る
+                if UIShotFlag.scene == "settings-camera" {
+                    try? await Task.sleep(nanoseconds: 800_000_000)
+                    proxy.scrollTo("cardRecord", anchor: .center)
+                }
+            }
             }
         }
     }
