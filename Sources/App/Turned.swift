@@ -42,18 +42,33 @@ struct TurnedContainer<Content: View>: View {
 /// 文字。回した画面の中では、1文字ずつ反時計回りに90度回して並べる(見る人には縦書き)
 struct TText: View {
     let text: String
+    /// 長い文で、回した画面のときに折り返す文字数(1行=見る人には縦の1列。列は右から左へ並ぶ)
+    var wrapAt: Int?
     @Environment(\.turned) private var turned
 
-    init(_ text: String) { self.text = text }
+    init(_ text: String, wrapAt: Int? = nil) {
+        self.text = text
+        self.wrapAt = wrapAt
+    }
+
+    private var lines: [String] {
+        let chars = Array(text)
+        guard let n = wrapAt, n > 0, chars.count > n else { return [text] }
+        return stride(from: 0, to: chars.count, by: n).map { String(chars[$0..<min($0 + n, chars.count)]) }
+    }
 
     var body: some View {
         if turned {
-            HStack(spacing: 0) {
-                ForEach(Array(text.enumerated()), id: \.offset) { _, ch in
-                    SwapSize {
-                        Text(String(ch))
-                            .fixedSize()
-                            .rotationEffect(.degrees(-90))
+            VStack(alignment: .leading, spacing: 4) {
+                ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+                    HStack(spacing: 0) {
+                        ForEach(Array(line.enumerated()), id: \.offset) { _, ch in
+                            SwapSize {
+                                Text(String(ch))
+                                    .fixedSize()
+                                    .rotationEffect(.degrees(-90))
+                            }
+                        }
                     }
                 }
             }

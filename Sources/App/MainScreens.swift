@@ -205,11 +205,9 @@ private struct WaitingContent: View {
     @ObservedObject var store: PhotoStore
 
     var body: some View {
-        // iPad 縦向きのときは、真ん中のかたまりを丸ごと読める向きにもどす(置き場所は横向きと同じ)
-        UprightBlock {
-            scroll
-        }
-        .background(Color(uiColor: .systemBackground))
+        // iPad 縦向きのときも、並びは横向きのまま、文字だけ縦書きにする(写真の画面と同じ。NOLI さん、2026-12-03)
+        scroll
+            .background(Color(uiColor: .systemBackground))
     }
 
     private var scroll: some View {
@@ -225,12 +223,13 @@ private struct WaitingContent: View {
                 if camera.state == .searching || camera.state == .connecting {
                     ProgressView().controlSize(.large)
                 }
-                Text(camera.state == .connected ? "カメラで撮影してください" : camera.state.text)
+                TText(camera.state == .connected ? "カメラで撮影してください" : camera.state.text)
                     .font(.largeTitle.bold())
                     .multilineTextAlignment(.center)
-                Text(camera.state == .connected
+                TText(camera.state == .connected
                      ? "撮ると、ここに写真が出ます。シャッターはカメラで押します。"
-                     : "カメラの電源を入れて、テザー撮影の接続セットを選んでください。見つかると自動でつながります。")
+                     : "カメラの電源を入れて、テザー撮影の接続セットを選んでください。見つかると自動でつながります。",
+                      wrapAt: 20)
                     .font(.title3)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
@@ -249,9 +248,9 @@ private struct WaitingContent: View {
                         }
                         .buttonStyle(.plain)
                         HStack(spacing: 10) {
-                            Button { model.show(last.id) } label: { Label("最後の1枚", systemImage: "photo") }
+                            Button { model.show(last.id) } label: { TLabel("最後の1枚", systemImage: "photo") }
                                 .buttonStyle(ToolButtonStyle())
-                            Button { model.showBrowser = true } label: { Label("写真一覧(\(store.photos.count))", systemImage: "square.grid.2x2") }
+                            Button { model.showBrowser = true } label: { TLabel("写真一覧(\(store.photos.count))", systemImage: "square.grid.2x2") }
                                 .buttonStyle(ToolButtonStyle())
                         }
                     }
@@ -273,11 +272,11 @@ struct ManualIPWarning: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Label("iPad の住所が \(ip) になっています", systemImage: "exclamationmark.triangle.fill")
+            TLabel("iPad の住所が \(ip) になっています", systemImage: "exclamationmark.triangle.fill")
                 .font(.headline)
                 .foregroundStyle(.orange)
-            Text("iPhone のテザリングでは、このままだとカメラが見つかりません。iPad の「設定」→「Wi-Fi」→ iPhone の名前の右の (i) →「IPを構成」→「手動」にして、次のとおり入れてください。")
-            Text("IPアドレス 172.20.10.14 / サブネットマスク 255.255.255.240 / ルーター 172.20.10.1(「DNSを構成」も手動で 172.20.10.1)")
+            TText("iPhone のテザリングでは、このままだとカメラが見つかりません。iPad の「設定」→「Wi-Fi」→ iPhone の名前の右の (i) →「IPを構成」→「手動」にして、次のとおり入れてください。", wrapAt: 24)
+            TText("IPアドレス 172.20.10.14 / サブネットマスク 255.255.255.240 / ルーター 172.20.10.1(「DNSを構成」も手動で 172.20.10.1)", wrapAt: 24)
                 .font(.body.monospaced())
         }
         .padding(16)
