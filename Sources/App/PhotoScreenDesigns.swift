@@ -39,9 +39,13 @@ struct ToolButtonStyle: ButtonStyle {
     var compact = false
     /// 縦向きの写真の画面で、下の帯いっぱいの高さにする
     var tall = false
+    /// 右の列の上の小さなボタン(接続を切る・設定)
+    var small = false
+    /// 赤い文字(接続を切る)
+    var destructive = false
 
     func makeBody(configuration: Configuration) -> some View {
-        ToolButtonBody(configuration: configuration, prominent: prominent, compact: compact, tall: tall)
+        ToolButtonBody(configuration: configuration, prominent: prominent, compact: compact, tall: tall, small: small, destructive: destructive)
     }
 }
 
@@ -50,17 +54,19 @@ private struct ToolButtonBody: View {
     let prominent: Bool
     let compact: Bool
     var tall = false
+    var small = false
+    var destructive = false
     @Environment(\.isEnabled) private var isEnabled
 
     var body: some View {
         configuration.label
-            .font(compact ? .callout.weight(.semibold) : .body.weight(.semibold))
+            .font(small ? .footnote.weight(.semibold) : (compact ? .callout.weight(.semibold) : .body.weight(.semibold)))
             .labelStyle(compact ? AnyLabelStyle(VerticalToolLabel()) : AnyLabelStyle(TitleAndIconLabelStyle()))
             .lineLimit(1)
             .minimumScaleFactor(0.8)
-            .frame(maxWidth: .infinity, minHeight: compact ? 58 : 52, maxHeight: tall ? .infinity : nil)
-            .padding(.horizontal, 10)
-            .foregroundStyle(prominent ? (isEnabled ? Color.black : Color.secondary) : (isEnabled ? Color.primary : Color.secondary))
+            .frame(maxWidth: .infinity, minHeight: small ? 38 : (compact ? 58 : 52), maxHeight: tall ? .infinity : nil)
+            .padding(.horizontal, small ? 6 : 10)
+            .foregroundStyle(prominent ? (isEnabled ? Color.black : Color.secondary) : (isEnabled ? (destructive ? Color.red : Color.primary) : Color.secondary))
             // 案1 機材ふう: 印刷は琥珀色で塗りつぶし、ほかは細い線の枠だけ。押すと琥珀色がにじむ
             .background(
                 RoundedRectangle(cornerRadius: 9, style: .continuous)
@@ -104,6 +110,8 @@ struct DesignPrintButton: View {
     var vertical = false
     /// 細い列に置くとき、フィルム切れの文字を短くする
     var short = false
+    /// 絵の下に文字を置いた、背の高いボタン(案Aの右の列)
+    var stacked = false
 
     private var text: String {
         printer.filmLeft == 0 ? (vertical || short ? "フィルムなし" : "フィルムがありません") : (title ?? (model.simpleMode ? "シンプルで印刷" : "印刷"))
@@ -115,11 +123,16 @@ struct DesignPrintButton: View {
         } label: {
             if vertical {
                 TategakiLabel(text: text, systemImage: "printer.fill")
+            } else if stacked {
+                VStack(spacing: 6) {
+                    TIcon("printer.fill").font(.title)
+                    TText(text).font(.title3.weight(.bold))
+                }
             } else {
                 TLabel(text, systemImage: "printer.fill")
             }
         }
-        .buttonStyle(ToolButtonStyle(prominent: true, compact: compact, tall: vertical))
+        .buttonStyle(ToolButtonStyle(prominent: true, compact: compact, tall: vertical || stacked))
         .disabled(ids.isEmpty || printer.filmLeft == 0 || printer.isRunning)
     }
 }
@@ -161,173 +174,84 @@ struct LibraryNoteBadge: View {
 }
 
 // MARK: 写真が届く前の見本の絵(0.21.2(31))
-// 写真の画面と同じ並び(左に写真、右に幅 200 の列)。列には「受け取り中」だけを出す
+// 写真の画面と同じ場所に出す。右の列には「受け取り中」を出す(SideColumn)
 
 struct IncomingPreviewScreen: View {
     @EnvironmentObject var model: AppModel
     let image: UIImage
 
     var body: some View {
-        GeometryReader { geo in
-            HStack(spacing: 0) {
-                GeometryReader { area in
-                    let stand = image.size.height > image.size.width
-                    let inner = CGSize(width: area.size.width - 20, height: area.size.height - 20)
-                    Image(uiImage: image)
-                        .resizable()
-                        .interpolation(.medium)
-                        .scaledToFit()
-                        .frame(width: stand ? inner.height : inner.width, height: stand ? inner.width : inner.height)
-                        .rotationEffect(.degrees(stand ? -90 : 0))
-                        .frame(width: area.size.width, height: area.size.height)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                VStack(spacing: 14) {
-                    ProgressView().controlSize(.large)
-                    TText("受け取り中…")
-                        .font(.headline)
-                        .foregroundStyle(.secondary)
-                }
-                .frame(width: 200)
-                .frame(maxHeight: .infinity)
-                .padding(.trailing, 12)
-            }
-            .frame(width: geo.size.width, height: geo.size.height)
+        GeometryReader { area in
+            let stand = image.size.height > image.size.width
+            Image(uiImage: image)
+                .resizable()
+                .interpolation(.medium)
+                .scaledToFit()
+                .frame(width: stand ? area.size.height : area.size.width, height: stand ? area.size.width : area.size.height)
+                .rotationEffect(.degrees(stand ? -90 : 0))
+                .frame(width: area.size.width, height: area.size.height)
         }
-        .background(Color(uiColor: .systemBackground))
+        .clipped()
+        .background(Color.black)
         // 押すと、見本の絵を閉じて元の画面にもどる
         .contentShape(Rectangle())
         .onTapGesture { model.clearIncoming() }
     }
 }
 
-// MARK: G2 写真の画面(写真を高さいっぱいに、ボタンは細い列)
+// MARK: G2 写真の画面(案A、NOLI さん 2026-12-03: 印刷される所を画面の高さいっぱいに。ボタンは右の列 SideColumn)
 
 struct PhotoScreen: View {
+    @EnvironmentObject var model: AppModel
+    let photo: StoredPhoto
+
+    var body: some View {
+        // 縦で撮った写真は横に倒して、横で撮った写真と同じ大きさで出す(写真の上が画面の左。NOLI さん、2026-12-03)
+        GeometryReader { area in
+            let stand = photo.height > photo.width
+            PhotoImage(photo: photo, url: model.store.url(for: photo), maxPixel: 2400, focusCrop: true)
+                .frame(width: stand ? area.size.height : area.size.width, height: stand ? area.size.width : area.size.height)
+                .rotationEffect(.degrees(stand ? -90 : 0))
+                .frame(width: area.size.width, height: area.size.height)
+        }
+        .clipped()
+        .background(Color.black)
+    }
+}
+
+/// 右の列の下半分: 写真の画面のボタン(案A)
+struct PhotoSideControls: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.turned) private var turned
     let photo: StoredPhoto
 
     var body: some View {
-        GeometryReader { geo in
-            let wide = geo.size.width > geo.size.height
-            if wide {
-                HStack(spacing: 0) {
-                    // 横向き: 縦で撮った写真も横に倒して、横で撮った写真と同じ大きさで出す(写真の上が画面の左)。
-                    // NOLI さんの依頼「縦で撮っても横で撮っても、表示の大きさを同じに」(2026-12-03、案A)
-                    GeometryReader { area in
-                        let stand = photo.height > photo.width
-                        let inner = CGSize(width: area.size.width - 20, height: area.size.height - 20)
-                        PhotoImage(photo: photo, url: model.store.url(for: photo), maxPixel: 2400)
-                            .frame(width: stand ? inner.height : inner.width, height: stand ? inner.width : inner.height)
-                            .rotationEffect(.degrees(stand ? -90 : 0))
-                            .frame(width: area.size.width, height: area.size.height)
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .clipped()
-                    controls(wide: true)
-                        .frame(width: 200)
-                        .padding(.vertical, 12)
-                        .padding(.trailing, 12)
-                }
-            } else {
-                // 縦向き: 横向きの並びを保ったまま、ボタンの列を下に回し、文字は縦書き(NOLI さんの縦向き案2、2026-12-02)。
-                // 横長の写真は横に倒して大きく出す(写真の上が画面の左)。縦長の写真は、そのまま出す。
-                // こうすると、iPad の向きによらず、縦で撮っても横で撮っても写真は同じ大きさで出る。
-                VStack(spacing: 0) {
-                    GeometryReader { area in
-                        let lay = photo.width > photo.height
-                        let inner = CGSize(width: area.size.width - 20, height: area.size.height - 20)
-                        PhotoImage(photo: photo, url: model.store.url(for: photo), maxPixel: 2400)
-                            .frame(width: lay ? inner.height : inner.width, height: lay ? inner.width : inner.height)
-                            .rotationEffect(.degrees(lay ? -90 : 0))
-                            .frame(width: area.size.width, height: area.size.height)
-                    }
-                    // 下の欄は、横向きの右の欄と同じ大きさのまま下に回す(NOLI さん、2026-12-03)。
-                    // 欄の長さ=横向きの右の欄の高さ(画面の短い辺から上の帯などを引いたもの、約560)、欄の高さ=横向きの列の幅(200)
-                    HStack {
-                        Spacer(minLength: 0)
-                        portraitControls
-                            .frame(width: min(geo.size.width - 24, 560), height: 200)
-                    }
-                    .padding(.horizontal, 12)
-                    .padding(.bottom, 12)
-                }
-            }
-        }
-        .background(Color(uiColor: .systemBackground))
-    }
-
-    private var portraitControls: some View {
-        // ボタン1つの大きさは、横向きの列のボタン(幅 約176 × 高さ 52)を縦にしたもの(幅 52 × 高さ 176)
-        HStack(spacing: 10) {
-            DesignPrintButton(model: model, printer: model.printer, ids: [photo.id], vertical: true)
-                .frame(width: 52, height: 176)
-            Button { model.cropTarget = photo } label: { TategakiLabel(text: "切り抜き", systemImage: "crop") }
-                .buttonStyle(ToolButtonStyle(tall: true))
-                .frame(width: 52, height: 176)
-            Button { model.showBrowser = true } label: { TategakiLabel(text: "写真一覧", systemImage: "square.grid.2x2") }
-                .buttonStyle(ToolButtonStyle(tall: true))
-                .frame(width: 52, height: 176)
-            Button { model.backToWaiting() } label: { TategakiLabel(text: "撮影待ちへ", systemImage: "camera") }
-                .buttonStyle(ToolButtonStyle(tall: true))
-                .frame(width: 52, height: 176)
-            Spacer(minLength: 8)
-            VStack(alignment: .leading, spacing: 4) {
-                Text("受け取った時刻").font(.caption).foregroundStyle(.secondary)
-                Text(photo.receivedAt.jaTime)
-                    .font(Kizai.gauge(22, weight: .medium))
+        VStack(spacing: 8) {
+            VStack(spacing: 2) {
+                TText("受け取った時刻").font(.caption2).foregroundStyle(.secondary)
+                TText(photo.receivedAt.jaTime)
+                    .font(Kizai.gauge(turned ? 16 : 20, weight: .medium))
                     .foregroundStyle(Kizai.amberText)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
-                LibraryNoteBadge(note: model.libraryNote)
-                Spacer(minLength: 0)
-                Text("点線の中が印刷されます")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
             }
-            .padding(.vertical, 4)
-            .frame(width: 176, alignment: .leading)
-        }
-        .padding(12)
-        .glass(22)
-    }
-
-    @ViewBuilder
-    private func controls(wide: Bool) -> some View {
-        let buttons = Group {
-            DesignPrintButton(model: model, printer: model.printer, ids: [photo.id], short: true)
+            LibraryNoteBadge(note: model.libraryNote)
+                .font(.caption2)
+                .multilineTextAlignment(.center)
+            Spacer(minLength: 0)
+            DesignPrintButton(model: model, printer: model.printer, ids: [photo.id], short: true, stacked: true)
+                .frame(height: 96)
             Button { model.cropTarget = photo } label: { TLabel("切り抜き", systemImage: "crop") }
                 .buttonStyle(ToolButtonStyle())
             Button { model.showBrowser = true } label: { TLabel("写真一覧", systemImage: "square.grid.2x2") }
                 .buttonStyle(ToolButtonStyle())
             Button { model.backToWaiting() } label: { TLabel("撮影待ちへ", systemImage: "camera") }
                 .buttonStyle(ToolButtonStyle())
-        }
-        if wide {
-            VStack(spacing: 10) {
-                VStack(spacing: 2) {
-                    TText("受け取った時刻").font(.caption).foregroundStyle(.secondary)
-                    TText(photo.receivedAt.jaTime)
-                        // 縦向き(文字を縦に並べる)のときは、列に収まるよう小さめ
-                        .font(Kizai.gauge(turned ? 17 : 26, weight: .medium))
-                        .foregroundStyle(Kizai.amberText)
-                }
-                LibraryNoteBadge(note: model.libraryNote)
-                    .multilineTextAlignment(.center)
-                    .padding(.bottom, 4)
-                Spacer(minLength: 0)
-                buttons
-                TText("点線の中が印刷されます")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            .padding(12)
-            .glass(22)
-        } else {
-            HStack(spacing: 10) { buttons }
-                .padding(10)
-                .glass(22)
+            TText("点線の中が印刷されます")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .lineLimit(2)
+                .multilineTextAlignment(.center)
         }
     }
 }

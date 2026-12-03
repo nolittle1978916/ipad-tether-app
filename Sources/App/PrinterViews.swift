@@ -25,11 +25,41 @@ extension LevelStage {
 /// 上の帯の「Link+ フィルム N 枚 / 電池 N%」。押すと読み直す
 struct PrinterStatusPill: View {
     @ObservedObject var printer: PrintService
+    /// 右の細い列に入れるとき(案A): 縦に並べる
+    var compact = false
 
     var body: some View {
         Button {
             printer.refreshInfo()
         } label: {
+            content
+            .padding(.horizontal, compact ? 10 : 12)
+            .padding(.vertical, 6)
+            .frame(maxWidth: compact ? .infinity : nil, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(anyCritical ? Color.red.opacity(0.28) : Color.clear))
+            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(anyCritical ? Color.clear : Kizai.line, lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+        .disabled(printer.isRunning)
+        .accessibilityLabel("Link+ の状態。押すと読み直します")
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        if compact {
+            VStack(alignment: .leading, spacing: 4) {
+                TText("Link+").font(.subheadline.weight(.bold))
+                if printer.isReadingInfo {
+                    ProgressView().controlSize(.small)
+                    TText("読んでいます").font(.caption)
+                } else if printer.filmLeft == nil && printer.batteryPercent == nil {
+                    TText(printer.infoError.isEmpty ? "—" : "見つかりません").font(.caption).foregroundStyle(.gray)
+                } else {
+                    filmChip(.subheadline.weight(.semibold), pad: 4)
+                    batteryChip(.subheadline.weight(.semibold), pad: 4)
+                }
+            }
+        } else {
             HStack(spacing: 8) {
                 TText("Link+").font(.headline)
                 if printer.isReadingInfo {
@@ -51,14 +81,7 @@ struct PrinterStatusPill: View {
                     }
                 }
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
-            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(anyCritical ? Color.red.opacity(0.28) : Color.clear))
-            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(anyCritical ? Color.clear : Kizai.line, lineWidth: 1))
         }
-        .buttonStyle(.plain)
-        .disabled(printer.isRunning)
-        .accessibilityLabel("Link+ の状態。押すと読み直します")
     }
 
     private var anyCritical: Bool {
@@ -66,17 +89,20 @@ struct PrinterStatusPill: View {
             || PrinterLevels.battery(printer.batteryPercent, charging: printer.charging) == .critical
     }
 
-    private var filmChip: some View {
+    private var filmChip: some View { filmChip(.headline, pad: 8) }
+    private var batteryChip: some View { batteryChip(.headline, pad: 8) }
+
+    private func filmChip(_ f: Font, pad: CGFloat) -> some View {
         let st = PrinterLevels.film(printer.filmLeft)
         let text = printer.filmLeft.map { $0 <= 0 ? "フィルムなし" : "フィルム \($0) 枚" } ?? "フィルム ?"
         return TText(text)
-            .font(.headline)
+            .font(f)
             .foregroundStyle(st.textColor)
-            .padding(.horizontal, 8).padding(.vertical, 2)
+            .padding(.horizontal, pad).padding(.vertical, 2)
             .background(Capsule().fill(st.fillColor))
     }
 
-    private var batteryChip: some View {
+    private func batteryChip(_ f: Font, pad: CGFloat) -> some View {
         let st = PrinterLevels.battery(printer.batteryPercent, charging: printer.charging)
         let p = printer.batteryPercent
         let icon = printer.charging ? "bolt.fill" : batteryIcon(p)
@@ -84,9 +110,9 @@ struct PrinterStatusPill: View {
             TIcon(icon)
             TText(p.map { "\($0)%" } ?? "?")
         }
-        .font(.headline)
+        .font(f)
         .foregroundStyle(printer.charging ? Color.green : st.textColor)
-        .padding(.horizontal, 8).padding(.vertical, 2)
+        .padding(.horizontal, pad).padding(.vertical, 2)
         .background(Capsule().fill(printer.charging ? Color.clear : st.fillColor))
     }
 

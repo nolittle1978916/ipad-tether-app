@@ -18,6 +18,16 @@ func fitRect(_ size: CGSize, in box: CGSize) -> CGRect {
     return CGRect(x: (box.width - w) / 2, y: (box.height - h) / 2, width: w, height: h)
 }
 
+/// 印刷される所(crop)が箱いっぱいになるように、写真全体を置く四角(箱からはみ出してよい)
+func focusRect(_ size: CGSize, crop: CropRect, in box: CGSize) -> CGRect {
+    let cw = size.width * crop.w, ch = size.height * crop.h
+    guard cw > 0, ch > 0 else { return fitRect(size, in: box) }
+    let c = fitRect(CGSize(width: cw, height: ch), in: box)
+    let s = c.width / cw
+    return CGRect(x: c.minX - size.width * crop.x * s, y: c.minY - size.height * crop.y * s,
+                  width: size.width * s, height: size.height * s)
+}
+
 /// 切り抜きの範囲を、画面の上の四角に直す
 func frameRect(_ crop: CropRect, in fit: CGRect) -> CGRect {
     CGRect(x: fit.minX + crop.x * fit.width, y: fit.minY + crop.y * fit.height,
@@ -32,12 +42,16 @@ struct PhotoImage: View {
     var showFrame = true
     /// 切り抜きの画面などで、覚えている範囲の代わりに出す範囲
     var cropOverride: CropRect?
+    /// 案A(NOLI さん、2026-12-03): 写真全体ではなく、印刷される所(点線の中)を箱いっぱいに出す。はみ出た所は切る
+    var focusCrop = false
 
     @State private var image: UIImage?
 
     var body: some View {
         GeometryReader { geo in
-            let fit = fitRect(CGSize(width: photo.width, height: photo.height), in: geo.size)
+            let fit = focusCrop
+                ? focusRect(CGSize(width: photo.width, height: photo.height), crop: cropOverride ?? photo.effectiveCrop, in: geo.size)
+                : fitRect(CGSize(width: photo.width, height: photo.height), in: geo.size)
             ZStack(alignment: .topLeading) {
                 if let img = image {
                     Image(uiImage: img)
@@ -58,6 +72,7 @@ struct PhotoImage: View {
                 }
             }
         }
+        .clipped()
         .task(id: "\(photo.id)-\(maxPixel)") { await load() }
     }
 
@@ -98,15 +113,20 @@ struct CropOutline: View {
 /// カメラとの接続の状態(色つきの丸と文字)
 struct CameraStatusPill: View {
     @ObservedObject var camera: CameraService
+    /// 右の細い列に入れるとき(案A)
+    var compact = false
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(alignment: compact ? .firstTextBaseline : .center, spacing: 8) {
             Circle().fill(camera.state.color).frame(width: 10, height: 10)
                 .shadow(color: camera.state.color.opacity(0.9), radius: 5)
-            TText(camera.state.text).font(.headline)
+            TText(camera.state.text).font(compact ? .subheadline.weight(.semibold) : .headline)
+                .fixedSize(horizontal: false, vertical: true)
+            if compact { Spacer(minLength: 0) }
         }
-        .padding(.horizontal, 14)
+        .padding(.horizontal, compact ? 10 : 14)
         .padding(.vertical, 8)
+        .frame(maxWidth: compact ? .infinity : nil, alignment: .leading)
         .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(Kizai.line, lineWidth: 1))
     }
 }

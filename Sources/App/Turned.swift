@@ -31,6 +31,7 @@ struct TurnedContainer<Content: View>: View {
                 .rotationEffect(.degrees(portrait ? 90 : 0))
                 .frame(width: g.size.width, height: g.size.height)
         }
+        .ignoresSafeArea()   // 案A: 画面のふちまで使う(写真をできるだけ大きく)
         .background(Color(uiColor: .systemBackground).ignoresSafeArea())
     }
 }

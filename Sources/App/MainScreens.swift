@@ -43,57 +43,27 @@ struct RootContent: View {
 
     var body: some View {
         NavigationStack {
-            Group {
-                if let pv = model.incomingPreview, !model.isBusy {
-                    IncomingPreviewScreen(image: pv)
-                } else if model.screen == .last, let p = model.shownPhoto {
-                    PhotoScreen(photo: p)
-                } else {
-                    WaitingView()
+            // 案A(NOLI さん、2026-12-03): 上の帯をやめて、写真をできるだけ大きく。状態・接続・設定・ボタンは右の細い列
+            HStack(spacing: 0) {
+                Group {
+                    if let pv = model.incomingPreview, !model.isBusy {
+                        IncomingPreviewScreen(image: pv)
+                    } else if model.screen == .last, let p = model.shownPhoto {
+                        PhotoScreen(photo: p)
+                    } else {
+                        WaitingView()
+                    }
                 }
-            }
-            .safeAreaInset(edge: .top, spacing: 0) {
-                // カメラと Link+ の状態は、上の帯(ナビゲーションバー)ではなく、その下の専用の行に出す。
-                // 上の帯に入れると、入りきらないときに iPad が自動で隠してしまうため(0.20.2 で Link+ が出なかった)
-                VStack(spacing: 0) {
-                    if turned { turnedHeader }
-                    StatusStrip(camera: camera, printer: printer)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .overlay(alignment: .top) {
                     LowLevelBanner(model: model, printer: printer)
                 }
+                SideColumn(model: model, camera: camera, printer: printer, confirmDisconnect: $confirmDisconnect)
+                    .frame(width: SideColumn.width)
             }
-            // iPad 縦向き(画面を回しているとき)は、iPad の上の帯の代わりに、同じ並びの帯を自分で出す(文字を回すため)
-            .toolbar(turned ? .hidden : .automatic, for: .navigationBar)
-            .navigationTitle("テザープリント")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                // 案1 機材ふう: 名前は字の間をあけた英字(NOLI さんが選んだ絵のとおり)
-                ToolbarItem(placement: .principal) {
-                    Text("TETHER PRINT").font(.subheadline.weight(.bold)).kerning(5)
-                }
-            }
-            .toolbar {
-                // iPadOS 26 では、絵と文字のボタンは絵だけになる(0.20.3 の実機で確認)。文字だけにして、何のボタンか読めるようにする
-                ToolbarItemGroup(placement: .topBarTrailing) {
-                    if camera.isOn {
-                        Button(role: .destructive) {
-                            confirmDisconnect = true
-                        } label: {
-                            Text("接続を切る")
-                        }
-                    } else {
-                        Button {
-                            camera.start()
-                        } label: {
-                            Text("カメラとつなぐ")
-                        }
-                    }
-                    Button {
-                        model.showSettings = true
-                    } label: {
-                        Text("設定")
-                    }
-                }
-            }
+            .ignoresSafeArea()
+            .toolbar(.hidden, for: .navigationBar)
+            .statusBarHidden(true)
             .navigationDestination(isPresented: turned ? .constant(false) : $model.showBrowser) {
                 BrowserView(store: store)
             }
@@ -128,7 +98,7 @@ struct RootContent: View {
             Button("接続を切る", role: .destructive) { camera.stop() }
             Button("やめる", role: .cancel) {}
         } message: {
-            Text("切ると、撮った写真は届かなくなります。もう一度つなぐときは、右上の「カメラとつなぐ」を押します。")
+            Text("切ると、撮った写真は届かなくなります。もう一度つなぐときは、右の列の「カメラとつなぐ」を押します。")
         }
         .sheet(item: $model.cropTarget) { p in
             CropView(photo: p)
@@ -152,31 +122,48 @@ struct RootContent: View {
     }
 }
 
-extension RootContent {
-    /// iPad 縦向きのときの上の帯(iPad の上の帯と同じ並び: 真ん中に名前、右に「接続を切る」「設定」)
-    var turnedHeader: some View {
-        ZStack {
-            TText("TETHER PRINT").font(.subheadline.weight(.bold))
-            HStack(spacing: 0) {
-                Spacer()
-                HStack(spacing: 4) {
-                    if camera.isOn {
-                        Button { confirmDisconnect = true } label: { TText("接続を切る") }
-                            .foregroundStyle(.red)
-                    } else {
-                        Button { camera.start() } label: { TText("カメラとつなぐ") }
-                    }
-                    Button { model.showSettings = true } label: { TText("設定") }
-                }
-                .font(.body)
-                .buttonStyle(.plain)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 8)
-                .glass(22)
+/// 右の細い列(案A): 上にカメラと Link+ の状態・接続・設定、下にその画面のボタン
+struct SideColumn: View {
+    static let width: CGFloat = 141
+    @ObservedObject var model: AppModel
+    @ObservedObject var camera: CameraService
+    @ObservedObject var printer: PrintService
+    @Binding var confirmDisconnect: Bool
+
+    var body: some View {
+        VStack(spacing: 8) {
+            CameraStatusPill(camera: camera, compact: true)
+            PrinterStatusPill(printer: printer, compact: true)
+            if camera.isOn {
+                Button { confirmDisconnect = true } label: { TLabel("接続を切る", systemImage: "powerplug") }
+                    .buttonStyle(ToolButtonStyle(small: true, destructive: true))
+            } else {
+                Button { camera.start() } label: { TLabel("カメラとつなぐ", systemImage: "link") }
+                    .buttonStyle(ToolButtonStyle(small: true))
             }
+            Button { model.showSettings = true } label: { TLabel("設定", systemImage: "gearshape") }
+                .buttonStyle(ToolButtonStyle(small: true))
+            Group {
+                if model.incomingPreview != nil && !model.isBusy {
+                    VStack(spacing: 12) {
+                        Spacer(minLength: 0)
+                        ProgressView().controlSize(.large)
+                        TText("受け取り中…").font(.headline).foregroundStyle(.secondary)
+                        Spacer(minLength: 0)
+                    }
+                } else if model.screen == .last, let p = model.shownPhoto {
+                    PhotoSideControls(photo: p)
+                        .padding(.top, 6)
+                } else {
+                    Spacer(minLength: 0)
+                }
+            }
+            .frame(maxHeight: .infinity)
         }
-        .padding(.horizontal, 16)
-        .frame(height: 56)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 12)
+        .background(Color(uiColor: .systemBackground))
+        .overlay(alignment: .leading) { Rectangle().fill(Kizai.line).frame(width: 1) }
     }
 }
 
