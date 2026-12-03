@@ -53,7 +53,8 @@ struct PrinterStatusPill: View {
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
-            .background(Capsule().fill(anyCritical ? Color.red.opacity(0.28) : Color.secondary.opacity(0.18)))
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(anyCritical ? Color.red.opacity(0.28) : Color.clear))
+            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(anyCritical ? Color.clear : Kizai.line, lineWidth: 1))
         }
         .buttonStyle(.plain)
         .disabled(printer.isRunning)

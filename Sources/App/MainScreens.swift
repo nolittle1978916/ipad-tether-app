@@ -11,6 +11,7 @@ struct RootView: View {
             RootContent(model: model, store: model.store, camera: model.camera, printer: model.printer)
         }
             .environmentObject(model)
+            .tint(Kizai.amber)
             .onAppear {
                 if UIShotFlag.on { UIShotFlag.setUp(model); return }
                 model.startCamera()
@@ -64,6 +65,12 @@ struct RootContent: View {
             .toolbar(turned ? .hidden : .automatic, for: .navigationBar)
             .navigationTitle("テザープリント")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                // 案1 機材ふう: 名前は字の間をあけた英字(NOLI さんが選んだ絵のとおり)
+                ToolbarItem(placement: .principal) {
+                    Text("TETHER PRINT").font(.subheadline.weight(.bold)).kerning(5)
+                }
+            }
             .toolbar {
                 // iPadOS 26 では、絵と文字のボタンは絵だけになる(0.20.3 の実機で確認)。文字だけにして、何のボタンか読めるようにする
                 ToolbarItemGroup(placement: .topBarTrailing) {
@@ -149,7 +156,7 @@ extension RootContent {
     /// iPad 縦向きのときの上の帯(iPad の上の帯と同じ並び: 真ん中に名前、右に「接続を切る」「設定」)
     var turnedHeader: some View {
         ZStack {
-            TText("テザープリント").font(.headline)
+            TText("TETHER PRINT").font(.subheadline.weight(.bold))
             HStack(spacing: 0) {
                 Spacer()
                 HStack(spacing: 4) {

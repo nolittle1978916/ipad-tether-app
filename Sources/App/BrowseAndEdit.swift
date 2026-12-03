@@ -163,11 +163,11 @@ private struct PhotoCard: View {
                 .padding(6)
                 .overlay(
                     RoundedRectangle(cornerRadius: 12)
-                        .stroke(order != nil ? Color.accentColor : Color.clear, lineWidth: 5)
+                        .stroke(order != nil ? Kizai.amber : Color.clear, lineWidth: 5)
                 )
             ZStack {
                 Circle()
-                    .fill(order != nil ? Color.accentColor : Color.black.opacity(0.45))
+                    .fill(order != nil ? Kizai.amber : Color.black.opacity(0.45))
                     .frame(width: 48, height: 48)
                 Circle()
                     .stroke(Color.white, lineWidth: 3)

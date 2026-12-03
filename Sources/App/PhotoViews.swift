@@ -87,7 +87,7 @@ struct CropOutline: View {
             }
             .fill(Color.black.opacity(0.45), style: FillStyle(eoFill: true))
             Rectangle()
-                .stroke(Color.yellow, style: StrokeStyle(lineWidth: 3, dash: [10, 6]))
+                .stroke(Kizai.amber, style: StrokeStyle(lineWidth: 2.5, dash: [10, 6]))
                 .frame(width: rect.width, height: rect.height)
                 .position(x: rect.midX, y: rect.midY)
         }
@@ -101,19 +101,20 @@ struct CameraStatusPill: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Circle().fill(camera.state.color).frame(width: 14, height: 14)
+            Circle().fill(camera.state.color).frame(width: 10, height: 10)
+                .shadow(color: camera.state.color.opacity(0.9), radius: 5)
             TText(camera.state.text).font(.headline)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
-        .background(Capsule().fill(Color.secondary.opacity(0.18)))
+        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(Kizai.line, lineWidth: 1))
     }
 }
 
 /// 大きめのボタン
 struct BigButtonStyle: ButtonStyle {
     var prominent = false
-    var tint: Color = .accentColor
+    var tint: Color = Kizai.amber
 
     func makeBody(configuration: Configuration) -> some View {
         BigButtonBody(configuration: configuration, prominent: prominent, tint: tint)
@@ -133,10 +134,15 @@ private struct BigButtonBody: View {
             .font(.title3.bold())
             .frame(maxWidth: .infinity, minHeight: 64)
             .padding(.horizontal, 12)
-            .foregroundStyle(prominent ? Color.white.opacity(isEnabled ? 1 : 0.6) : t)
+            .foregroundStyle(prominent ? Color.black.opacity(isEnabled ? 1 : 0.6) : t)
+            // 案1 機材ふう: 塗りつぶしは強い色のボタンだけ。ほかは細い線の枠
             .background(
-                RoundedRectangle(cornerRadius: 16)
-                    .fill(prominent ? t.opacity(isEnabled ? 1 : 0.45) : t.opacity(0.15))
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(prominent ? t.opacity(isEnabled ? 1 : 0.45) : t.opacity(configuration.isPressed ? 0.18 : 0))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .stroke(prominent ? Color.clear : t.opacity(0.55), lineWidth: 1)
             )
             .opacity(configuration.isPressed ? 0.7 : 1)
     }
@@ -162,7 +168,7 @@ struct NewPhotoBanner: View {
                 .foregroundStyle(.black)
                 .padding(.horizontal, 20)
                 .padding(.vertical, 12)
-                .background(Capsule().fill(Color.yellow))
+                .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Kizai.amber))
                 .shadow(radius: 6)
             }
             .buttonStyle(.plain)

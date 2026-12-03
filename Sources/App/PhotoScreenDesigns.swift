@@ -20,11 +20,11 @@ struct GlassBackground: ViewModifier {
     var cornerRadius: CGFloat = 22
 
     func body(content: Content) -> some View {
-        if #available(iOS 26.0, *) {
-            content.glassEffect(.regular, in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
-        } else {
-            content.background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
-        }
+        // 案1 機材ふう: ガラスをやめ、ほぼ黒の板に細い線の枠(角は小さめ)
+        let r = min(cornerRadius, 12)
+        content
+            .background(RoundedRectangle(cornerRadius: r, style: .continuous).fill(Color.primary.opacity(0.04)))
+            .overlay(RoundedRectangle(cornerRadius: r, style: .continuous).stroke(Kizai.line, lineWidth: 1))
     }
 }
 
@@ -59,13 +59,19 @@ private struct ToolButtonBody: View {
             .minimumScaleFactor(0.8)
             .frame(maxWidth: .infinity, minHeight: compact ? 58 : 52, maxHeight: tall ? .infinity : nil)
             .padding(.horizontal, 10)
-            .foregroundStyle(prominent ? Color.white : (isEnabled ? Color.primary : Color.secondary))
+            .foregroundStyle(prominent ? Color.black.opacity(isEnabled ? 1 : 0.5) : (isEnabled ? Color.primary : Color.secondary))
+            // 案1 機材ふう: 印刷は琥珀色で塗りつぶし、ほかは細い線の枠だけ。押すと琥珀色がにじむ
             .background(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
                     .fill(prominent
-                          ? Color.accentColor.opacity(isEnabled ? (configuration.isPressed ? 0.6 : 1) : 0.4)
-                          : Color.primary.opacity(configuration.isPressed ? 0.22 : 0.09))
+                          ? Kizai.amber.opacity(isEnabled ? (configuration.isPressed ? 0.7 : 1) : 0.35)
+                          : Kizai.amber.opacity(configuration.isPressed ? 0.22 : 0))
             )
+            .overlay(
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .stroke(prominent ? Color.clear : Kizai.line, lineWidth: 1)
+            )
+            .shadow(color: prominent && isEnabled ? Kizai.amber.opacity(0.35) : .clear, radius: 12)
             .scaleEffect(configuration.isPressed ? 0.97 : 1)
             .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
     }
@@ -263,7 +269,8 @@ struct PhotoScreen: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text("受け取った時刻").font(.caption).foregroundStyle(.secondary)
                 Text(photo.receivedAt.jaTime)
-                    .font(.title3.weight(.semibold).monospacedDigit())
+                    .font(Kizai.gauge(22, weight: .medium))
+                    .foregroundStyle(Kizai.amber)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
                 LibraryNoteBadge(note: model.libraryNote)
@@ -295,7 +302,8 @@ struct PhotoScreen: View {
                 VStack(spacing: 2) {
                     TText("受け取った時刻").font(.caption).foregroundStyle(.secondary)
                     TText(photo.receivedAt.jaTime)
-                        .font(.title3.weight(.semibold).monospacedDigit())
+                        .font(Kizai.gauge(26, weight: .medium))
+                        .foregroundStyle(Kizai.amber)
                 }
                 LibraryNoteBadge(note: model.libraryNote)
                     .multilineTextAlignment(.center)
