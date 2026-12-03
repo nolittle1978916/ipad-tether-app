@@ -158,6 +158,18 @@ final class CameraService: ObservableObject, @unchecked Sendable {
         checkIP()
     }
 
+    /// 設定のスイッチを切りかえたとき: つないでいれば、自分でつなぎ直して新しい設定を使う
+    /// (0.21.2(30)。NOLI さんがスイッチだけ入れて、つなぎ直しが要ることに気づけなかったため)
+    func restartForSettings(_ what: String) {
+        guard isOn else {
+            note("設定を変えました(\(what))。次につなぐときから使います")
+            return
+        }
+        note("設定を変えました(\(what))。新しい設定で、カメラとつなぎ直します")
+        stop()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in self?.start() }
+    }
+
     func copyLog() {
         UIPasteboard.general.string = lines.joined(separator: "\n")
     }

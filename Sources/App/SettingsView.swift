@@ -58,14 +58,17 @@ struct SettingsView: View {
                     Text("カメラの電源スイッチを切ると、アプリが気づいて自分から会話を終えます(カメラの電源はすぐ落ちます)。20秒たつと、また自動でカメラを探します。")
                         .font(.footnote).foregroundStyle(.secondary)
                     Toggle("写真の一覧は、カメラに変化があったときだけ読む(試し)", isOn: $listOnlyOnChange)
-                    Text("撮ったあとに電源を切ってもカメラが落ちない件の試しです。オンは 0.20.5 の新しいやり方、オフはこれまでのやり方(2秒ごとに読む)です。切りかえたら、カメラとの接続をいったん切って、つなぎ直してください。")
+                        .onChange(of: listOnlyOnChange) { _, v in camera.restartForSettings("写真の一覧の読み方: \(v ? "オン" : "オフ")") }
+                    Text("撮ったあとに電源を切ってもカメラが落ちない件の試しです。オンは 0.20.5 の新しいやり方、オフはこれまでのやり方(2秒ごとに読む)です。切りかえると、アプリが自分でカメラとつなぎ直します。")
                         .font(.footnote).foregroundStyle(.secondary)
                     Toggle("受け取ったら、カメラに「受け取り済み」を伝える", isOn: $freeAfterReceive)
-                    Text(freeAfterReceive ? "オン(おすすめ):写真を受け取るたびにカメラに伝えるので、撮ったあとでもカメラの電源スイッチで電源が落ちます。無線でつないでいる間、カメラは SD カードに記録しないので、カードの写真が消えることはありません。切りかえたら、カメラとの接続をいったん切って、つなぎ直してください。" : "オフ:撮ったあとにカメラの電源スイッチを切っても、カメラの電源が落ちなくなります(カメラが「渡す待ち」の写真を持ったままになるため)。ふだんはオンにしてください。切りかえたら、カメラとの接続をいったん切って、つなぎ直してください。")
+                        .onChange(of: freeAfterReceive) { _, v in camera.restartForSettings("受け取り済みを伝える: \(v ? "オン" : "オフ")") }
+                    Text(freeAfterReceive ? "オン(おすすめ):写真を受け取るたびにカメラに伝えるので、撮ったあとでもカメラの電源スイッチで電源が落ちます。無線でつないでいる間、カメラは SD カードに記録しないので、カードの写真が消えることはありません。切りかえると、アプリが自分でカメラとつなぎ直します。" : "オフ:撮ったあとにカメラの電源スイッチを切っても、カメラの電源が落ちなくなります(カメラが「渡す待ち」の写真を持ったままになるため)。ふだんはオンにしてください。切りかえると、アプリが自分でカメラとつなぎ直します。")
                         .font(.footnote).foregroundStyle(freeAfterReceive ? Color.secondary : Color.orange)
                     Toggle("SDカードにも RAW+JPEG を記録させる(試し)", isOn: $cardRecordRawJpeg)
                         .id("cardRecord")
-                    Text(cardRecordRawJpeg ? "オン:つなぐたびに、カメラに「SDカードにも RAW+JPEG を記録して」と頼みます。うまくいくかは、まだ確かめていません。消えてもいい試し撮りで、カードに残るかを確かめてください。切りかえたら、カメラとの接続をいったん切って、つなぎ直してください。" : "オフ:カメラの設定のまま触りません(無線でつないでいる間は、カードに記録されません)。切りかえたら、カメラとの接続をいったん切って、つなぎ直してください。")
+                        .onChange(of: cardRecordRawJpeg) { _, v in camera.restartForSettings("SDカードにも RAW+JPEG: \(v ? "オン" : "オフ")") }
+                    Text(cardRecordRawJpeg ? "オン:つなぐたびに、カメラに「SDカードにも RAW+JPEG を記録して」と頼みます。うまくいくかは、まだ確かめていません。消えてもいい試し撮りで、カードに残るかを確かめてください。切りかえると、アプリが自分でカメラとつなぎ直します。" : "オフ:カメラの設定のまま触りません(無線でつないでいる間は、カードに記録されません)。切りかえると、アプリが自分でカメラとつなぎ直します。")
                         .font(.footnote).foregroundStyle(cardRecordRawJpeg ? Color.orange : Color.secondary)
                 }
 
