@@ -199,7 +199,7 @@ struct CropView: View {
         NavigationStack {
             VStack(spacing: 16) {
                 NewPhotoBanner()
-                Text("黄色の枠を指で動かせます。2本指で広げたり、せばめたりできます。枠の中が印刷されます。")
+                Text("琥珀色の枠を指で動かせます。2本指で広げたり、せばめたりできます。枠の中が印刷されます。")
                     .font(.title3)
                     .multilineTextAlignment(.center)
                     .padding(.horizontal)
