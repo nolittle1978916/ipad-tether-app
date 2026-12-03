@@ -117,12 +117,23 @@ struct CameraStatusPill: View {
     var compact = false
 
     var body: some View {
-        HStack(alignment: compact ? .firstTextBaseline : .center, spacing: 8) {
-            Circle().fill(camera.state.color).frame(width: 10, height: 10)
-                .shadow(color: camera.state.color.opacity(0.9), radius: 5)
-            TText(camera.state.text).font(compact ? .subheadline.weight(.semibold) : .headline)
-                .fixedSize(horizontal: false, vertical: true)
-            if compact { Spacer(minLength: 0) }
+        Group {
+            if compact {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 6) {
+                        Circle().fill(camera.state.color).frame(width: 9, height: 9)
+                            .shadow(color: camera.state.color.opacity(0.9), radius: 5)
+                        TText("カメラ").font(.subheadline.weight(.bold))
+                    }
+                    TText(camera.state.shortText).font(.subheadline.weight(.semibold))
+                }
+            } else {
+                HStack(spacing: 8) {
+                    Circle().fill(camera.state.color).frame(width: 10, height: 10)
+                        .shadow(color: camera.state.color.opacity(0.9), radius: 5)
+                    TText(camera.state.text).font(.headline)
+                }
+            }
         }
         .padding(.horizontal, compact ? 10 : 14)
         .padding(.vertical, 8)

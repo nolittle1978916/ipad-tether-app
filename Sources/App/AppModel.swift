@@ -61,8 +61,8 @@ final class AppModel: ObservableObject {
             Task { @MainActor in self?.showIncoming(data) }
         }
         // カメラとの接続が切れたら、見本の絵を消す(受け取り中のまま残らないように)
-        stateWatch = camera.$state.sink { [weak self] st in
-            guard st != .connected else { return }
+        stateWatch = camera.$state.dropFirst().sink { [weak self] st in
+            guard st != .connected, !UIShotFlag.on else { return }
             Task { @MainActor in self?.clearIncoming() }
         }
         dimTimer = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in

@@ -158,13 +158,15 @@ struct TategakiLabel: View {
 /// 写真アプリへの保存の結果を短く出す(0.20.5 までの写真の画面にあったもの。長い理由は設定の窓に出る)
 struct LibraryNoteBadge: View {
     let note: String
+    /// 右の細い列(案A)では短くする
+    var short = false
     @Environment(\.turned) private var turned
 
     var body: some View {
         if !note.isEmpty {
             let ok = note == "写真アプリにも保存しました"
             // 回した画面では、細い列に1行で入るよう短くする
-            TLabel(ok ? "写真アプリに保存済み" : (turned ? "保存できません(設定に)" : "写真アプリに保存できません(理由は設定に)"),
+            TLabel(ok ? (short ? "保存済み" : "写真アプリに保存済み") : (short ? "保存できません" : (turned ? "保存できません(設定に)" : "写真アプリに保存できません(理由は設定に)")),
                    systemImage: ok ? "checkmark.circle" : "exclamationmark.triangle.fill")
                 .font(.caption)
                 .foregroundStyle(ok ? Color.secondary : Color.orange)
@@ -230,12 +232,12 @@ struct PhotoSideControls: View {
             VStack(spacing: 2) {
                 TText("受け取った時刻").font(.caption2).foregroundStyle(.secondary)
                 TText(photo.receivedAt.jaTime)
-                    .font(Kizai.gauge(turned ? 16 : 20, weight: .medium))
+                    .font(Kizai.gauge(turned ? 14 : 20, weight: .medium))
                     .foregroundStyle(Kizai.amberText)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
             }
-            LibraryNoteBadge(note: model.libraryNote)
+            LibraryNoteBadge(note: model.libraryNote, short: true)
                 .font(.caption2)
                 .multilineTextAlignment(.center)
             Spacer(minLength: 0)
@@ -247,7 +249,7 @@ struct PhotoSideControls: View {
                 .buttonStyle(ToolButtonStyle())
             Button { model.backToWaiting() } label: { TLabel("撮影待ちへ", systemImage: "camera") }
                 .buttonStyle(ToolButtonStyle())
-            TText("点線の中が印刷されます")
+            TText("点線の中が印刷されます", wrapAt: 6)
                 .font(.caption2)
                 .foregroundStyle(.secondary)
                 .lineLimit(2)

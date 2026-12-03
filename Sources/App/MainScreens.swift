@@ -61,7 +61,8 @@ struct RootContent: View {
                 SideColumn(model: model, camera: camera, printer: printer, confirmDisconnect: $confirmDisconnect)
                     .frame(width: SideColumn.width)
             }
-            .ignoresSafeArea()
+            // 横向きは画面のふちまで使う。縦向き(回した画面)では、回す前の位置で余白が計算されてずれるので、ここでは無視しない
+            .ignoresSafeArea(edges: turned ? [] : .all)
             .toolbar(.hidden, for: .navigationBar)
             .statusBarHidden(true)
             .navigationDestination(isPresented: turned ? .constant(false) : $model.showBrowser) {

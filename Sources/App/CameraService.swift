@@ -23,6 +23,18 @@ final class CameraService: ObservableObject, @unchecked Sendable {
             }
         }
 
+        /// 右の細い列に出す短い言い方(案A)
+        var shortText: String {
+            switch self {
+            case .off: return "つないでいません"
+            case .searching: return "探しています"
+            case .connecting: return "挨拶しています"
+            case .connected: return "つながっています"
+            case .retrying: return "つなぎ直し中"
+            case .cameraOff: return "電源オフ"
+            }
+        }
+
         var color: Color {
             switch self {
             case .off: return .gray

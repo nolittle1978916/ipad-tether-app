@@ -94,7 +94,7 @@ struct PrinterStatusPill: View {
 
     private func filmChip(_ f: Font, pad: CGFloat) -> some View {
         let st = PrinterLevels.film(printer.filmLeft)
-        let text = printer.filmLeft.map { $0 <= 0 ? "フィルムなし" : "フィルム \($0) 枚" } ?? "フィルム ?"
+        let text = printer.filmLeft.map { $0 <= 0 ? "フィルムなし" : (pad < 8 ? "フィルム\($0)枚" : "フィルム \($0) 枚") } ?? "フィルム ?"
         return TText(text)
             .font(f)
             .foregroundStyle(st.textColor)
@@ -144,8 +144,9 @@ struct LowLevelBanner: View {
                 TIcon("exclamationmark.triangle.fill")
                     .font(.system(size: 32))
                 VStack(alignment: .leading, spacing: 2) {
-                    TText(w.title).font(.title3.bold())
-                    TText(w.detail).font(.subheadline)
+                    // 縦向き(回した画面)では縦書きになるので、長い文は折り返す
+                    TText(w.title, wrapAt: 16).font(.title3.bold())
+                    TText(w.detail, wrapAt: 22).font(.subheadline)
                 }
                 Spacer()
                 Button { model.dismissedWarningKey = key } label: { TText("あとで") }
