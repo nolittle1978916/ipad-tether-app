@@ -123,15 +123,15 @@ struct TategakiLabel: View {
     let systemImage: String
 
     var body: some View {
-        VStack(spacing: text.count > 6 ? 0 : 2) {
-            Image(systemName: systemImage).font(.title3).padding(.bottom, 6)
+        VStack(spacing: 0) {
+            Image(systemName: systemImage).font(.body).padding(.bottom, 4)
             ForEach(Array(text.enumerated()), id: \.offset) { _, ch in
                 Text(String(ch))
-                    .font(text.count > 6 ? .callout.weight(.semibold) : .title3.weight(.semibold))
+                    .font(text.count > 5 ? .footnote.weight(.semibold) : .body.weight(.semibold))
             }
             Spacer(minLength: 0)
         }
-        .padding(.top, 14)
+        .padding(.top, 10)
     }
 }
 
@@ -191,10 +191,15 @@ struct PhotoScreen: View {
                             .rotationEffect(.degrees(lay ? -90 : 0))
                             .frame(width: area.size.width, height: area.size.height)
                     }
-                    portraitControls
-                        .frame(height: 250)
-                        .padding(.horizontal, 12)
-                        .padding(.bottom, 12)
+                    // 下の欄は、横向きの右の欄と同じ大きさのまま下に回す(NOLI さん、2026-12-03)。
+                    // 欄の長さ=横向きの右の欄の高さ(画面の短い辺から上の帯などを引いたもの、約560)、欄の高さ=横向きの列の幅(200)
+                    HStack {
+                        Spacer(minLength: 0)
+                        portraitControls
+                            .frame(width: min(geo.size.width - 24, 560), height: 200)
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.bottom, 12)
                 }
             }
         }
@@ -202,14 +207,20 @@ struct PhotoScreen: View {
     }
 
     private var portraitControls: some View {
+        // ボタン1つの大きさは、横向きの列のボタン(幅 約176 × 高さ 52)を縦にしたもの(幅 52 × 高さ 176)
         HStack(spacing: 10) {
             DesignPrintButton(model: model, printer: model.printer, ids: [photo.id], vertical: true)
+                .frame(width: 52, height: 176)
             Button { model.cropTarget = photo } label: { TategakiLabel(text: "切り抜き", systemImage: "crop") }
                 .buttonStyle(ToolButtonStyle(tall: true))
+                .frame(width: 52, height: 176)
             Button { model.showBrowser = true } label: { TategakiLabel(text: "写真一覧", systemImage: "square.grid.2x2") }
                 .buttonStyle(ToolButtonStyle(tall: true))
+                .frame(width: 52, height: 176)
             Button { model.backToWaiting() } label: { TategakiLabel(text: "撮影待ちへ", systemImage: "camera") }
                 .buttonStyle(ToolButtonStyle(tall: true))
+                .frame(width: 52, height: 176)
+            Spacer(minLength: 8)
             VStack(alignment: .leading, spacing: 4) {
                 Text("受け取った時刻").font(.caption).foregroundStyle(.secondary)
                 Text(photo.receivedAt.jaTime)
@@ -222,10 +233,10 @@ struct PhotoScreen: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
-            .padding(.vertical, 8)
-            .frame(width: 140, alignment: .leading)
+            .padding(.vertical, 4)
+            .frame(width: 176, alignment: .leading)
         }
-        .padding(10)
+        .padding(12)
         .glass(22)
     }
 
