@@ -153,6 +153,43 @@ struct LibraryNoteBadge: View {
     }
 }
 
+// MARK: 写真が届く前の見本の絵(0.21.2(31))
+// 写真の画面と同じ並び(左に写真、右に幅 200 の列)。列には「受け取り中」だけを出す
+
+struct IncomingPreviewScreen: View {
+    let image: UIImage
+
+    var body: some View {
+        GeometryReader { geo in
+            HStack(spacing: 0) {
+                GeometryReader { area in
+                    let stand = image.size.height > image.size.width
+                    let inner = CGSize(width: area.size.width - 20, height: area.size.height - 20)
+                    Image(uiImage: image)
+                        .resizable()
+                        .interpolation(.medium)
+                        .scaledToFit()
+                        .frame(width: stand ? inner.height : inner.width, height: stand ? inner.width : inner.height)
+                        .rotationEffect(.degrees(stand ? -90 : 0))
+                        .frame(width: area.size.width, height: area.size.height)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                VStack(spacing: 14) {
+                    ProgressView().controlSize(.large)
+                    TText("受け取り中…")
+                        .font(.headline)
+                        .foregroundStyle(.secondary)
+                }
+                .frame(width: 200)
+                .frame(maxHeight: .infinity)
+                .padding(.trailing, 12)
+            }
+            .frame(width: geo.size.width, height: geo.size.height)
+        }
+        .background(Color(uiColor: .systemBackground))
+    }
+}
+
 // MARK: G2 写真の画面(写真を高さいっぱいに、ボタンは細い列)
 
 struct PhotoScreen: View {

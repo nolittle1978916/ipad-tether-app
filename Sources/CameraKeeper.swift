@@ -37,6 +37,7 @@ final class CameraKeeper: @unchecked Sendable {
         var freeAfterReceive = true
         /// 0.21.2 の試し: SD カードへの記録(0 = 触らない、1 = RAW+JPEG)
         var cardRecord = 0
+        var previewThumb = false
         /// 電源オフの合図のあと、探すのを休む秒数(すぐ探すと、カメラが電源を落とせないため。テスト10・11で確かめた)
         var quietAfterPowerOff: Double = 20
     }
@@ -48,6 +49,7 @@ final class CameraKeeper: @unchecked Sendable {
 
     var onLog: @Sendable (String) -> Void = { _ in }
     var onImage: @Sendable (Data, String) -> Void = { _, _ in }
+    var onPreview: @Sendable (Data) -> Void = { _ in }
     var onPhase: @Sendable (Phase) -> Void = { _ in }
 
     let options: Options
@@ -163,6 +165,7 @@ final class CameraKeeper: @unchecked Sendable {
         cfg.listOnlyOnChange = options.listOnlyOnChange
         cfg.freeAfterReceive = options.freeAfterReceive
         cfg.cardRecord = options.cardRecord
+        cfg.previewThumb = options.previewThumb
         cfg.maxFujiChangeLogs = 400
         cfg.previousHandles = lastHandles
         cfg.pollTimeout = options.pollTimeout
@@ -179,6 +182,9 @@ final class CameraKeeper: @unchecked Sendable {
         s.onHandles = { [weak self] hs in
             guard let self = self else { return }
             self.queue.async { if gen == self.generation { self.lastHandles = hs } }
+        }
+        s.onPreview = { [weak self] data in
+            self?.onPreview(data)
         }
         s.onImage = { [weak self] data, note in
             guard let self = self else { return }

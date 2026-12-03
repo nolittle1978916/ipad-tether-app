@@ -176,6 +176,8 @@ final class PTPSession: @unchecked Sendable {
         /// 0 = 触らない(読んで記録に書くだけ)、1 = RAW+JPEG、2 = RAW だけ、3 = JPEG だけ、4 = 記録しない。
         /// 値の意味は富士の開発キット(XSDK_SetMediaRecord)の資料による。X-H2 の無線で効くかは未確認
         var cardRecord: Int = 0
+        /// 大きい写真を受け取る前に、カメラの小さな見本の絵(GetThumb)を先に読んで渡す(0.21.2(31)、表示を早くするため)
+        var previewThumb: Bool = false
     }
 
     private enum LoopItem: Sendable {
@@ -189,6 +191,8 @@ final class PTPSession: @unchecked Sendable {
     let config: Config
     var onLog: @Sendable (String) -> Void = { _ in }
     var onImage: @Sendable (Data, String) -> Void = { _, _ in }
+    /// 小さな見本の絵(JPEG)。大きい写真が届く前に出す
+    var onPreview: @Sendable (Data) -> Void = { _ in }
     /// ライブビューの映像(JPEG 1枚)が届いたとき
     var onLiveFrame: @Sendable (Data) -> Void = { _ in }
     var onFinished: @Sendable () -> Void = {}
@@ -1087,6 +1091,16 @@ final class PTPSession: @unchecked Sendable {
                 log("JPEG ではないので、受け取りません(RAW などは対象外)")
                 await freeFromQueue(cmd, handle: handle, name: o.filename)
                 return 0
+            }
+            if config.previewThumb {
+                let tt = Date()
+                if let th = try? await transact(cmd, op: 0x100A, params: [handle], timeout: 5) {
+                    let ok = th.code == 0x2001 && th.data.count >= 2 && th.data[0] == 0xFF && th.data[1] == 0xD8
+                    log(String(format: "小さな見本の絵(GetThumb): 返事 %@、%d バイト、%.2f 秒%@", codeText(th), th.data.count, Date().timeIntervalSince(tt), ok ? "。先に出します" : "。JPEG ではないので出しません"))
+                    if ok { onPreview(Data(th.data)) }
+                } else {
+                    log("小さな見本の絵(GetThumb): 返事がありません")
+                }
             }
             let t0 = Date()
             var gr = try await transact(cmd, op: 0x1009, params: [handle], timeout: 30)

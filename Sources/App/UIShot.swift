@@ -48,6 +48,15 @@ enum UIShotFlag {
         case "arrival":
             // 写真の画面を見ている間に、新しい写真が届いたときの知らせの帯
             if ids.count >= 2 { model.show(ids[ids.count - 2]); model.newArrivals = [ids.last!] }
+        case "incoming":
+            // 写真が届く前の、小さな見本の絵(160×120 ほどに縮めて、粗さも見えるようにする)
+            if let last = model.store.photos.last, let big = UIImage(contentsOfFile: model.store.url(for: last).path) {
+                let small = UIGraphicsImageRenderer(size: CGSize(width: 160, height: 120)).image { _ in
+                    big.draw(in: CGRect(x: 0, y: 0, width: 160, height: 120))
+                }
+                if let ids2 = ids.dropLast().last { model.show(ids2) }
+                model.incomingPreview = small
+            }
         case "last-portrait-photo":
             if ids.count >= 2 { model.show(ids[ids.count - 2]) }
         case "browser":

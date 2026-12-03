@@ -48,6 +48,8 @@ final class CameraService: ObservableObject, @unchecked Sendable {
 
     /// 写真が届いたとき(メインスレッドで呼ぶ)
     var onPhoto: (Data) -> Void = { _ in }
+    /// 大きい写真が届く前の、小さな見本の絵
+    var onPreview: (Data) -> Void = { _ in }
 
     private var keeper: CameraKeeper?
     private var handshake: TetherHandshake?
@@ -90,6 +92,10 @@ final class CameraService: ObservableObject, @unchecked Sendable {
         note(opts.freeAfterReceive ? "写真を受け取ったら、カメラに「受け取り済み」を伝えます" : "写真を受け取っても、カメラに「受け取り済み」は伝えません(設定でオフ。撮ったあとは電源スイッチで落ちません)")
         opts.cardRecord = (UserDefaults.standard.object(forKey: "cardRecordRawJpeg") as? Bool ?? false) ? 1 : 0
         note(opts.cardRecord == 1 ? "【試し】つないだら、カメラに「SDカードにも RAW+JPEG を記録」を頼みます" : "SDカードへの記録の設定は、カメラのまま触りません(読んで記録に書くだけ)")
+        // 0.21.2(31): 撮ってから表示までを早くする。カメラの様子を見に行く間隔を 2 秒→0.5 秒に
+        opts.pollSeconds = 0.5
+        opts.previewThumb = UserDefaults.standard.object(forKey: "previewThumb") as? Bool ?? true
+        note(opts.previewThumb ? "写真が届く前に、カメラの小さな見本の絵を先に出します" : "小さな見本の絵は出しません(設定でオフ)")
         opts.tracePolls = true   // 0.20.5: 返事が遅い・普通でないときだけ記録(電源が落ちない件の調べもの)
         let k = CameraKeeper(options: opts)
         k.discover = { [weak self] found, gaveUp in
@@ -127,6 +133,9 @@ final class CameraService: ObservableObject, @unchecked Sendable {
                 case .cameraOff: self.state = .cameraOff
                 }
             }
+        }
+        k.onPreview = { [weak self] data in
+            DispatchQueue.main.async { self?.onPreview(data) }
         }
         k.onImage = { [weak self] data, note in
             DispatchQueue.main.async {

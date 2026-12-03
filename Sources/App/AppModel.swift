@@ -50,6 +50,9 @@ final class AppModel: ObservableObject {
         camera.onPhoto = { [weak self] data in
             Task { @MainActor in self?.receive(data) }
         }
+        camera.onPreview = { [weak self] data in
+            Task { @MainActor in self?.showIncoming(data) }
+        }
         dimTimer = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.checkDim() }
         }
@@ -70,7 +73,24 @@ final class AppModel: ObservableObject {
     /// フィルムが 0 枚と分かっているとき(印刷ボタンを押せなくする)
     var filmEmpty: Bool { printer.filmLeft == 0 }
 
+    /// 大きい写真が届く前に出す、カメラの小さな見本の絵(0.21.2(31))
+    @Published var incomingPreview: UIImage?
+    private var incomingTimer: Timer?
+
+    func showIncoming(_ data: Data) {
+        guard !isBusy, let img = UIImage(data: data) else { return }
+        wake()
+        incomingPreview = img
+        incomingTimer?.invalidate()
+        // 届かなかったときに、見本の絵が出たままにならないように(30秒で消す)
+        incomingTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: false) { [weak self] _ in
+            Task { @MainActor in self?.incomingPreview = nil }
+        }
+    }
+
     func receive(_ data: Data) {
+        incomingPreview = nil
+        incomingTimer?.invalidate()
         guard let p = store.add(jpeg: data) else {
             camera.note("届いたデータを写真として読めませんでした(\(data.count) バイト)")
             return

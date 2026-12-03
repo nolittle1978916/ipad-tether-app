@@ -43,7 +43,9 @@ struct RootContent: View {
     var body: some View {
         NavigationStack {
             Group {
-                if model.screen == .last, let p = model.shownPhoto {
+                if let pv = model.incomingPreview, !model.isBusy {
+                    IncomingPreviewScreen(image: pv)
+                } else if model.screen == .last, let p = model.shownPhoto {
                     PhotoScreen(photo: p)
                 } else {
                     WaitingView()

@@ -10,6 +10,7 @@ struct SettingsView: View {
     @AppStorage("listOnlyOnChange") private var listOnlyOnChange = true
     @AppStorage("freeAfterReceive") private var freeAfterReceive = true
     @AppStorage("cardRecordRawJpeg") private var cardRecordRawJpeg = false
+    @AppStorage("previewThumb") private var previewThumb = true
 
     private var version: String {
         let v = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
@@ -65,6 +66,10 @@ struct SettingsView: View {
                         .onChange(of: freeAfterReceive) { _, v in camera.restartForSettings("受け取り済みを伝える: \(v ? "オン" : "オフ")") }
                     Text(freeAfterReceive ? "オン(おすすめ):写真を受け取るたびにカメラに伝えるので、撮ったあとでもカメラの電源スイッチで電源が落ちます。無線でつないでいる間、カメラは SD カードに記録しないので、カードの写真が消えることはありません。切りかえると、アプリが自分でカメラとつなぎ直します。" : "オフ:撮ったあとにカメラの電源スイッチを切っても、カメラの電源が落ちなくなります(カメラが「渡す待ち」の写真を持ったままになるため)。ふだんはオンにしてください。切りかえると、アプリが自分でカメラとつなぎ直します。")
                         .font(.footnote).foregroundStyle(freeAfterReceive ? Color.secondary : Color.orange)
+                    Toggle("写真が届く前に、小さな見本の絵を先に出す", isOn: $previewThumb)
+                        .onChange(of: previewThumb) { _, v in camera.restartForSettings("見本の絵を先に出す: \(v ? "オン" : "オフ")") }
+                    Text("オン:撮ったあと、カメラが持っている小さな絵を先に出し、大きい写真が届いたら差しかえます。粗く見えるときはオフにしてください。")
+                        .font(.footnote).foregroundStyle(.secondary)
                     Toggle("SDカードにも RAW+JPEG を記録させる(試し)", isOn: $cardRecordRawJpeg)
                         .id("cardRecord")
                         .onChange(of: cardRecordRawJpeg) { _, v in camera.restartForSettings("SDカードにも RAW+JPEG: \(v ? "オン" : "オフ")") }
