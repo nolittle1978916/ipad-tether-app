@@ -47,6 +47,8 @@ struct RootContent: View {
     @ObservedObject var camera: CameraService
     @ObservedObject var printer: PrintService
     @State private var confirmDisconnect = false
+    /// 案C: 接続を切る確かめは、右の列の中で行う
+    @State private var confirmV3 = false
     @Environment(\.turned) private var turned
 
     var body: some View {
@@ -58,23 +60,35 @@ struct RootContent: View {
                         IncomingPreviewScreen(image: pv)
                     } else if model.screen == .last, let p = model.shownPhoto {
                         PhotoScreen(photo: p)
+                    } else if Kizai.v3 {
+                        WaitingV3(model: model, camera: camera, store: store)
                     } else {
                         WaitingView()
                             .padding(.trailing, Kizai.railWidth)
                     }
                 }
+                // 案C: 写真は右の列(幅130)に重ねない
+                .padding(.trailing, Kizai.v3 ? Kizai.columnWidth : 0)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .overlay(alignment: .bottomLeading) {
-                    StatusOverlay(model: model, camera: camera, printer: printer,
-                                  photo: (model.incomingPreview == nil && model.screen == .last) ? model.shownPhoto : nil)
-                        .padding(.leading, 24)
-                        .padding(.bottom, 24)
+                    if !Kizai.v3 {
+                        StatusOverlay(model: model, camera: camera, printer: printer,
+                                      photo: (model.incomingPreview == nil && model.screen == .last) ? model.shownPhoto : nil)
+                            .padding(.leading, 24)
+                            .padding(.bottom, 24)
+                    }
                 }
                 .overlay(alignment: .top) {
-                    LowLevelBanner(model: model, printer: printer)
-                        .padding(.trailing, Kizai.railWidth)
+                    if !Kizai.v3 {
+                        LowLevelBanner(model: model, printer: printer)
+                            .padding(.trailing, Kizai.railWidth)
+                    }
                 }
-                Rail(model: model, camera: camera, printer: printer, confirmDisconnect: $confirmDisconnect)
+                if Kizai.v3 {
+                    ColumnV3(model: model, camera: camera, printer: printer, store: store, confirmDisconnect: $confirmV3)
+                } else {
+                    Rail(model: model, camera: camera, printer: printer, confirmDisconnect: $confirmDisconnect)
+                }
             }
             .background(Kizai.bgBase)
             // 横向きは画面のふちまで使う。縦向き(回した画面)では、回す前の位置で余白が計算されてずれるので、ここでは無視しない
@@ -98,7 +112,8 @@ struct RootContent: View {
             .environmentObject(model)
             .environment(\.turned, false)
         }
-        .overlay(alignment: .top) { NewPhotoBanner() }
+        // 案Cでは、新着は右の列の「新着 N枚」で知らせる
+        .overlay(alignment: .top) { if !Kizai.v3 { NewPhotoBanner() } }
         .overlay {
             if printer.phase != .idle {
                 PrintProgressView(printer: printer)

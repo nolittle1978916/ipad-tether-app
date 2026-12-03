@@ -24,11 +24,12 @@ struct SettingsView: View {
             ScrollViewReader { proxy in
             Form {
                 Section("見た目") {
-                    Picker("色の案", selection: $colorPlan) {
-                        Text("案A 計器(黒と琥珀色)").tag("keiki")
-                        Text("案B 銀塩(暖かい黒と霜色)").tag("ginen")
+                    Picker("デザインの案", selection: $colorPlan) {
+                        Text("案A 計器(丸いボタン・黒と琥珀色)").tag("keiki")
+                        Text("案B 銀塩(案Aの色ちがい・霜色)").tag("ginen")
+                        Text("案C v3(四角いボタンの太い列)").tag("v3")
                     }
-                    Text("ボタンや強調の色と、下地の黒の色合いが変わります。並び・大きさは同じです。この設定の窓を閉じると切りかわります。いつでも戻せます。")
+                    Text("案Aと案Bは、並び・大きさが同じで色だけがちがいます。案Cは、右の列が太く、フィルム・電池の数字や新着の知らせが列の中に出ます。この設定の窓を閉じると切りかわります。いつでも戻せます。")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
                 Section("印刷") {
