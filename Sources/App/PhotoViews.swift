@@ -102,7 +102,7 @@ struct CameraStatusPill: View {
     var body: some View {
         HStack(spacing: 8) {
             Circle().fill(camera.state.color).frame(width: 14, height: 14)
-            Text(camera.state.text).font(.headline)
+            TText(camera.state.text).font(.headline)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
@@ -152,10 +152,10 @@ struct NewPhotoBanner: View {
                 model.goToNewest()
             } label: {
                 HStack(spacing: 10) {
-                    Image(systemName: "photo.badge.plus")
-                    Text("新しい写真 \(model.newArrivals.count) 枚")
+                    TIcon("photo.badge.plus")
+                    TText("新しい写真 \(model.newArrivals.count) 枚")
                         .bold()
-                    Text(model.printer.isRunning ? "(印刷が終わったら見られます)" : "押すと見られます")
+                    TText(model.printer.isRunning ? "(印刷が終わったら見られます)" : "押すと見られます")
                         .font(.subheadline)
                 }
                 .font(.title3)

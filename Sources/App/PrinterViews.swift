@@ -31,12 +31,12 @@ struct PrinterStatusPill: View {
             printer.refreshInfo()
         } label: {
             HStack(spacing: 8) {
-                Text("Link+").font(.headline)
+                TText("Link+").font(.headline)
                 if printer.isReadingInfo {
                     ProgressView().controlSize(.small)
-                    Text("読んでいます").font(.subheadline)
+                    TText("読んでいます").font(.subheadline)
                 } else if printer.filmLeft == nil && printer.batteryPercent == nil {
-                    Text(printer.infoError.isEmpty ? "—" : "見つかりません(押すと読み直します)")
+                    TText(printer.infoError.isEmpty ? "—" : "見つかりません(押すと読み直します)")
                         .font(.subheadline)
                         .foregroundStyle(.gray)
                 } else {
@@ -44,7 +44,7 @@ struct PrinterStatusPill: View {
                     batteryChip
                     if let d = printer.infoDate {
                         TimelineView(.periodic(from: .now, by: 30)) { ctx in
-                            Text(ago(d, now: ctx.date))
+                            TText(ago(d, now: ctx.date))
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
@@ -68,7 +68,7 @@ struct PrinterStatusPill: View {
     private var filmChip: some View {
         let st = PrinterLevels.film(printer.filmLeft)
         let text = printer.filmLeft.map { $0 <= 0 ? "フィルムなし" : "フィルム \($0) 枚" } ?? "フィルム ?"
-        return Text(text)
+        return TText(text)
             .font(.headline)
             .foregroundStyle(st.textColor)
             .padding(.horizontal, 8).padding(.vertical, 2)
@@ -80,8 +80,8 @@ struct PrinterStatusPill: View {
         let p = printer.batteryPercent
         let icon = printer.charging ? "bolt.fill" : batteryIcon(p)
         return HStack(spacing: 4) {
-            Image(systemName: icon)
-            Text(p.map { "\($0)%" } ?? "?")
+            TIcon(icon)
+            TText(p.map { "\($0)%" } ?? "?")
         }
         .font(.headline)
         .foregroundStyle(printer.charging ? Color.green : st.textColor)
@@ -114,14 +114,14 @@ struct LowLevelBanner: View {
         if let w = PrinterLevels.warning(film: printer.filmLeft, battery: printer.batteryPercent, charging: printer.charging),
            key != model.dismissedWarningKey {
             HStack(spacing: 16) {
-                Image(systemName: "exclamationmark.triangle.fill")
+                TIcon("exclamationmark.triangle.fill")
                     .font(.system(size: 32))
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(w.title).font(.title3.bold())
-                    Text(w.detail).font(.subheadline)
+                    TText(w.title).font(.title3.bold())
+                    TText(w.detail).font(.subheadline)
                 }
                 Spacer()
-                Button("あとで") { model.dismissedWarningKey = key }
+                Button { model.dismissedWarningKey = key } label: { TText("あとで") }
                     .font(.headline)
                     .padding(.horizontal, 16).padding(.vertical, 8)
                     .background(RoundedRectangle(cornerRadius: 10).fill(Color.white.opacity(0.25)))

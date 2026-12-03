@@ -109,7 +109,7 @@ struct DesignPrintButton: View {
             if vertical {
                 TategakiLabel(text: text, systemImage: "printer.fill")
             } else {
-                Label(text, systemImage: "printer.fill")
+                TLabel(text, systemImage: "printer.fill")
             }
         }
         .buttonStyle(ToolButtonStyle(prominent: true, compact: compact, tall: vertical))
@@ -138,12 +138,14 @@ struct TategakiLabel: View {
 /// 写真アプリへの保存の結果を短く出す(0.20.5 までの写真の画面にあったもの。長い理由は設定の窓に出る)
 struct LibraryNoteBadge: View {
     let note: String
+    @Environment(\.turned) private var turned
 
     var body: some View {
         if !note.isEmpty {
             let ok = note == "写真アプリにも保存しました"
-            Label(ok ? "写真アプリに保存済み" : "写真アプリに保存できません(理由は設定に)",
-                  systemImage: ok ? "checkmark.circle" : "exclamationmark.triangle.fill")
+            // 回した画面では、細い列に1行で入るよう短くする
+            TLabel(ok ? "写真アプリに保存済み" : (turned ? "保存できません(設定に)" : "写真アプリに保存できません(理由は設定に)"),
+                   systemImage: ok ? "checkmark.circle" : "exclamationmark.triangle.fill")
                 .font(.caption)
                 .foregroundStyle(ok ? Color.secondary : Color.orange)
                 .fixedSize(horizontal: false, vertical: true)
@@ -244,18 +246,18 @@ struct PhotoScreen: View {
     private func controls(wide: Bool) -> some View {
         let buttons = Group {
             DesignPrintButton(model: model, printer: model.printer, ids: [photo.id], short: true)
-            Button { model.cropTarget = photo } label: { Label("切り抜き", systemImage: "crop") }
+            Button { model.cropTarget = photo } label: { TLabel("切り抜き", systemImage: "crop") }
                 .buttonStyle(ToolButtonStyle())
-            Button { model.showBrowser = true } label: { Label("写真一覧", systemImage: "square.grid.2x2") }
+            Button { model.showBrowser = true } label: { TLabel("写真一覧", systemImage: "square.grid.2x2") }
                 .buttonStyle(ToolButtonStyle())
-            Button { model.backToWaiting() } label: { Label("撮影待ちへ", systemImage: "camera") }
+            Button { model.backToWaiting() } label: { TLabel("撮影待ちへ", systemImage: "camera") }
                 .buttonStyle(ToolButtonStyle())
         }
         if wide {
             VStack(spacing: 10) {
                 VStack(spacing: 2) {
-                    Text("受け取った時刻").font(.caption).foregroundStyle(.secondary)
-                    Text(photo.receivedAt.jaTime)
+                    TText("受け取った時刻").font(.caption).foregroundStyle(.secondary)
+                    TText(photo.receivedAt.jaTime)
                         .font(.title3.weight(.semibold).monospacedDigit())
                 }
                 LibraryNoteBadge(note: model.libraryNote)
@@ -263,7 +265,7 @@ struct PhotoScreen: View {
                     .padding(.bottom, 4)
                 Spacer(minLength: 0)
                 buttons
-                Text("点線の中が印刷されます")
+                TText("点線の中が印刷されます")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

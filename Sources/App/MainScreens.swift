@@ -7,7 +7,9 @@ struct RootView: View {
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
-        RootContent(model: model, store: model.store, camera: model.camera, printer: model.printer)
+        TurnedContainer {
+            RootContent(model: model, store: model.store, camera: model.camera, printer: model.printer)
+        }
             .environmentObject(model)
             .onAppear {
                 if UIShotFlag.on { UIShotFlag.setUp(model); return }
@@ -36,6 +38,7 @@ struct RootContent: View {
     @ObservedObject var camera: CameraService
     @ObservedObject var printer: PrintService
     @State private var confirmDisconnect = false
+    @Environment(\.turned) private var turned
 
     var body: some View {
         NavigationStack {
@@ -50,10 +53,13 @@ struct RootContent: View {
                 // カメラと Link+ の状態は、上の帯(ナビゲーションバー)ではなく、その下の専用の行に出す。
                 // 上の帯に入れると、入りきらないときに iPad が自動で隠してしまうため(0.20.2 で Link+ が出なかった)
                 VStack(spacing: 0) {
+                    if turned { turnedHeader }
                     StatusStrip(camera: camera, printer: printer)
                     LowLevelBanner(model: model, printer: printer)
                 }
             }
+            // iPad 縦向き(画面を回しているとき)は、iPad の上の帯の代わりに、同じ並びの帯を自分で出す(文字を回すため)
+            .toolbar(turned ? .hidden : .automatic, for: .navigationBar)
             .navigationTitle("テザープリント")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -79,9 +85,22 @@ struct RootContent: View {
                     }
                 }
             }
-            .navigationDestination(isPresented: $model.showBrowser) {
+            .navigationDestination(isPresented: turned ? .constant(false) : $model.showBrowser) {
                 BrowserView(store: store)
             }
+        }
+        // iPad 縦向きのときの写真一覧は、回さずにまっすぐの窓で出す(写真一覧は縦向きの並びにも対応しているため)
+        .fullScreenCover(isPresented: turned ? $model.showBrowser : .constant(false)) {
+            NavigationStack {
+                BrowserView(store: store)
+                    .toolbar {
+                        ToolbarItem(placement: .topBarLeading) {
+                            Button("戻る") { model.showBrowser = false }
+                        }
+                    }
+            }
+            .environmentObject(model)
+            .environment(\.turned, false)
         }
         .overlay(alignment: .top) { NewPhotoBanner() }
         .overlay {
@@ -106,24 +125,56 @@ struct RootContent: View {
             CropView(photo: p)
                 .environmentObject(model)
                 .largeSheet()
+                .environment(\.turned, false)   // 窓は iPad の向きのまま出るので、文字は回さない
         }
         .sheet(isPresented: $model.showConfirm) {
             ConfirmPrintView(ids: model.pendingPrint)
                 .environmentObject(model)
                 .largeSheet()
+                .environment(\.turned, false)   // 窓は iPad の向きのまま出るので、文字は回さない
         }
         .sheet(isPresented: $model.showSettings) {
             SettingsView(model: model, camera: camera, store: store)
                 .environmentObject(model)
                 .largeSheet()
+                .environment(\.turned, false)   // 窓は iPad の向きのまま出るので、文字は回さない
         }
         .animation(.easeInOut(duration: 0.2), value: model.newArrivals.count)
+    }
+}
+
+extension RootContent {
+    /// iPad 縦向きのときの上の帯(iPad の上の帯と同じ並び: 真ん中に名前、右に「接続を切る」「設定」)
+    var turnedHeader: some View {
+        ZStack {
+            TText("テザープリント").font(.headline)
+            HStack(spacing: 0) {
+                Spacer()
+                HStack(spacing: 4) {
+                    if camera.isOn {
+                        Button { confirmDisconnect = true } label: { TText("接続を切る") }
+                            .foregroundStyle(.red)
+                    } else {
+                        Button { camera.start() } label: { TText("カメラとつなぐ") }
+                    }
+                    Button { model.showSettings = true } label: { TText("設定") }
+                }
+                .font(.body)
+                .buttonStyle(.plain)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+                .glass(22)
+            }
+        }
+        .padding(.horizontal, 16)
+        .frame(height: 56)
     }
 }
 
 /// 無操作5分で暗くする(ふれると明るくなる)
 struct DimOverlay: View {
     @EnvironmentObject var model: AppModel
+    @Environment(\.turned) private var turned
 
     var body: some View {
         ZStack {
@@ -131,6 +182,8 @@ struct DimOverlay: View {
             Text("画面にふれると明るくなります")
                 .font(.title3)
                 .foregroundStyle(.gray)
+                .fixedSize()
+                .rotationEffect(.degrees(turned ? -90 : 0))
         }
         .onTapGesture { model.wake() }
     }
@@ -152,6 +205,14 @@ private struct WaitingContent: View {
     @ObservedObject var store: PhotoStore
 
     var body: some View {
+        // iPad 縦向きのときは、真ん中のかたまりを丸ごと読める向きにもどす(置き場所は横向きと同じ)
+        UprightBlock {
+            scroll
+        }
+        .background(Color(uiColor: .systemBackground))
+    }
+
+    private var scroll: some View {
         ScrollView {
             VStack(spacing: 16) {
                 Spacer(minLength: 16)
@@ -203,7 +264,6 @@ private struct WaitingContent: View {
             .padding(.horizontal, 24)
             .frame(maxWidth: .infinity)
         }
-        .background(Color(uiColor: .systemBackground))
     }
 }
 
@@ -230,6 +290,7 @@ struct ManualIPWarning: View {
 struct PrintProgressView: View {
     @EnvironmentObject var model: AppModel
     @ObservedObject var printer: PrintService
+    @Environment(\.turned) private var turned
 
     var body: some View {
         ZStack {
@@ -285,6 +346,7 @@ struct PrintProgressView: View {
             .background(RoundedRectangle(cornerRadius: 28, style: .continuous).fill(Color(uiColor: .systemBackground).opacity(0.85)))
             .glass(28)
             .padding(24)
+            .rotationEffect(.degrees(turned ? -90 : 0))
         }
     }
 
