@@ -171,7 +171,7 @@ final class PTPSession: @unchecked Sendable {
         /// true: 写真を受け取ったら、カメラに「受け取り済み」を伝える(DeleteObject 0x100B をその番号に送る、0.21.1 の試し)。
         /// 富士のカメラは受け取った写真を「渡す待ちの列」に抱えたままにし、列が空でないと電源が落ちない、という見当を確かめるため。
         /// 同じ富士の X-H2S(ケーブル)では、列から外しても SD カードの写真は消えなかったという記録がある。無線の X-H2 では未確認
-        var freeAfterReceive: Bool = false
+        var freeAfterReceive: Bool = true
     }
 
     private enum LoopItem: Sendable {
@@ -963,9 +963,9 @@ final class PTPSession: @unchecked Sendable {
         guard config.freeAfterReceive else { return }
         do {
             let r = try await transact(cmd, op: 0x100B, params: [handle, 0], timeout: 10)
-            log("【試し】カメラに「受け取り済み」を伝えました(\(name)、番号 \(handle)、DeleteObject): 返事 \(codeText(r))")
+            log("カメラに「受け取り済み」を伝えました(\(name)、番号 \(handle)、DeleteObject): 返事 \(codeText(r))")
         } catch {
-            log("【試し】「受け取り済み」を伝えられませんでした(\(name)、番号 \(handle)): \(error)")
+            log("「受け取り済み」を伝えられませんでした(\(name)、番号 \(handle)): \(error)")
         }
     }
 

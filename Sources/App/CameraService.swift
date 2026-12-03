@@ -86,8 +86,8 @@ final class CameraService: ObservableObject, @unchecked Sendable {
         opts.powerOffOnBusy = true
         opts.listOnlyOnChange = UserDefaults.standard.object(forKey: "listOnlyOnChange") as? Bool ?? true
         note(opts.listOnlyOnChange ? "【試し】写真の一覧は、カメラの変化があったときだけ読みます" : "写真の一覧は、2秒ごとに読みます(これまでどおり)")
-        opts.freeAfterReceive = UserDefaults.standard.object(forKey: "freeAfterReceive") as? Bool ?? false
-        note(opts.freeAfterReceive ? "【試し】写真を受け取ったら、カメラに「受け取り済み」を伝えます" : "写真を受け取っても、カメラに「受け取り済み」は伝えません(これまでどおり)")
+        opts.freeAfterReceive = UserDefaults.standard.object(forKey: "freeAfterReceive") as? Bool ?? true
+        note(opts.freeAfterReceive ? "写真を受け取ったら、カメラに「受け取り済み」を伝えます" : "写真を受け取っても、カメラに「受け取り済み」は伝えません(設定でオフ。撮ったあとは電源スイッチで落ちません)")
         opts.tracePolls = true   // 0.20.5: 返事が遅い・普通でないときだけ記録(電源が落ちない件の調べもの)
         let k = CameraKeeper(options: opts)
         k.discover = { [weak self] found, gaveUp in

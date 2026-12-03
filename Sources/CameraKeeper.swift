@@ -34,7 +34,7 @@ final class CameraKeeper: @unchecked Sendable {
         /// 0.20.5 の試し: 写真の一覧は、0xD212 に変化が出たときだけ読む
         var listOnlyOnChange = false
         /// 0.21.1 の試し: 受け取ったら、カメラに「受け取り済み」を伝える
-        var freeAfterReceive = false
+        var freeAfterReceive = true
         /// 電源オフの合図のあと、探すのを休む秒数(すぐ探すと、カメラが電源を落とせないため。テスト10・11で確かめた)
         var quietAfterPowerOff: Double = 20
     }
