@@ -48,9 +48,9 @@ def make_jpeg(n=300_000):
 
 JPEG = make_jpeg()
 
-OPS = [0x1001, 0x1002, 0x1003, 0x1004, 0x1007, 0x1008, 0x1009, 0x1015, 0x9801, 0x9802]
+OPS = [0x1001, 0x1002, 0x1003, 0x1004, 0x1007, 0x1008, 0x1009, 0x1015, 0x1016, 0x9801, 0x9802]
 EVENTS = [0x4002, 0x4006, 0x400D]
-PROPS = [0x5001, 0xD173, 0xD174, 0xD212]
+PROPS = [0x5001, 0xD173, 0xD174, 0xD20C, 0xD212]
 
 
 def device_info():
@@ -73,6 +73,8 @@ class State:
         self.shot_delay = shot_delay
         self.shot_scheduled = False
         self.no_getobject = False
+        # 0xD20C(SDカードへの記録)。本物の X-T2 の記録では 4(記録しない)だった
+        self.card_record = 4
         self.connections = 0
         self.changes_sent = False
         self.live = False
@@ -321,6 +323,22 @@ def handle(sock, state):
                     code = 0x2009
                 elif op == 0x100B and params and params[0] == 0x80000001:
                     code = 0x2009
+                elif op == 0x1016:
+                    # SetDevicePropValue: 命令のすぐあとに、値の入った「データ」コンテナが来る
+                    dtyp, dpayload = read_packet(sock)
+                    if (dtyp & 0xFFFF) != 2 or (dtyp >> 16) != 0x1016:
+                        code = 0x2002
+                    elif params and params[0] == 0xD20C and len(dpayload) >= 6:
+                        v = struct.unpack('<H', dpayload[4:6])[0]
+                        with state.lock:
+                            state.card_record = v
+                        print('fake camera: 0xD20C set to %d' % v, flush=True)
+                    else:
+                        code = 0x2005
+                elif op == 0x1015 and params and params[0] == 0xD20C:
+                    with state.lock:
+                        v = state.card_record
+                    send_usb_data(sock, op, tid, u16(v))
                 elif op == 0x1015:
                     if params and params[0] == 0xD212:
                         with state.lock:

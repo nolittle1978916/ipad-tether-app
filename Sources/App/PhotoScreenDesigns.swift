@@ -162,9 +162,17 @@ struct PhotoScreen: View {
             let wide = geo.size.width > geo.size.height
             if wide {
                 HStack(spacing: 0) {
-                    PhotoImage(photo: photo, url: model.store.url(for: photo), maxPixel: 2400)
-                        .padding(10)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    // 横向き: 縦で撮った写真も横に倒して、横で撮った写真と同じ大きさで出す(写真の上が画面の左)。
+                    // NOLI さんの依頼「縦で撮っても横で撮っても、表示の大きさを同じに」(2026-12-03、案A)
+                    GeometryReader { area in
+                        let stand = photo.height > photo.width
+                        let inner = CGSize(width: area.size.width - 20, height: area.size.height - 20)
+                        PhotoImage(photo: photo, url: model.store.url(for: photo), maxPixel: 2400)
+                            .frame(width: stand ? inner.height : inner.width, height: stand ? inner.width : inner.height)
+                            .rotationEffect(.degrees(stand ? -90 : 0))
+                            .frame(width: area.size.width, height: area.size.height)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                     controls(wide: true)
                         .frame(width: 200)
                         .padding(.vertical, 12)
@@ -172,7 +180,8 @@ struct PhotoScreen: View {
                 }
             } else {
                 // 縦向き: 横向きの並びを保ったまま、ボタンの列を下に回し、文字は縦書き(NOLI さんの縦向き案2、2026-12-02)。
-                // 横長の写真は横に倒して大きく出す(写真の上が画面の左)。縦長の写真は、倒すと小さくなるので、そのまま出す。
+                // 横長の写真は横に倒して大きく出す(写真の上が画面の左)。縦長の写真は、そのまま出す。
+                // こうすると、iPad の向きによらず、縦で撮っても横で撮っても写真は同じ大きさで出る。
                 VStack(spacing: 0) {
                     GeometryReader { area in
                         let lay = photo.width > photo.height

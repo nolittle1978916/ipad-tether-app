@@ -20,6 +20,7 @@ let sem = DispatchSemaphore(value: 0)
 var cfg = PTPSession.Config(host: "127.0.0.1", port: port, guid: Array(repeating: 0xAB, count: 16), friendlyName: "SelfTest", pollSeconds: 1.0)
 cfg.eventPort = eventPort
 cfg.videoPort = videoPort
+cfg.cardRecord = 1   // 0.21.2 の試し: SDカードへの記録を RAW+JPEG に書きかえる
 let session = PTPSession(config: cfg)
 session.onLog = { line in
     print(line)
@@ -69,6 +70,11 @@ check(allLogs.contains("挨拶の書き方: 富士式"), "富士式の挨拶で�
 check(allLogs.contains("いまは受け付けられない"), "「使用中」と返されても、つなぎ直さず挨拶を送り直した")
 check(allLogs.contains("2回断られたあと、カメラが受け入れました"), "2回断られたあとで受け入れられた")
 check(allLogs.contains("【カメラの変化(0xD212)】1件: 0xD21C=0x2"), "カメラの「変わったこと」の一覧(0xD212)を読めた")
+
+// SDカードへの記録(0xD20C、0.21.2 の試し)
+check(allLogs.contains("【SDカードへの記録】カメラの今の値(0xD20C): 4(記録しない)"), "SDカードへの記録の今の値(4)を読めた")
+check(allLogs.contains("【SDカードへの記録】1(RAW+JPEG を記録) に書きかえ: 返事 0x2001"), "SDカードへの記録を RAW+JPEG に書きかえられた(データを送る命令が通った)")
+check(allLogs.contains("書いたあとの値: 1(RAW+JPEG を記録) → 設定できました"), "書いたあとに読み直して、値が変わっていた")
 
 // ライブビューの試し(テスト8)
 check(allLogs.contains("【テスト8:ライブビューの試し】"), "ライブビューの試しが始まった")
