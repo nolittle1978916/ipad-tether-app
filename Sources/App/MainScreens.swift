@@ -97,6 +97,7 @@ struct RootContent: View {
             .statusBarHidden(true)
             .navigationDestination(isPresented: turned ? .constant(false) : $model.showBrowser) {
                 BrowserView(store: store)
+                    .statusBarHidden(true)   // 写真一覧でも iPad の時計・電池の帯を隠す
             }
         }
         // iPad 縦向きのときの写真一覧は、回さずにまっすぐの窓で出す(写真一覧は縦向きの並びにも対応しているため)
