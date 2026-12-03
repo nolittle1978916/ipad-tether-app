@@ -280,7 +280,7 @@ struct ConfirmPrintView: View {
                     Text("\(model.printMode.label) で \(photos.count) 枚印刷します")
                         .font(.title2.bold())
                         .multilineTextAlignment(.center)
-                    Text("フィルムを \(photos.count) 枚使います。黄色の点線の中が印刷されます。")
+                    Text("フィルムを \(photos.count) 枚使います。点線の中が印刷されます。")
                         .font(.body)
                         .multilineTextAlignment(.center)
                     ConfirmLevelsView(printer: model.printer, count: photos.count)

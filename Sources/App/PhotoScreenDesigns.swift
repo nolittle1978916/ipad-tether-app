@@ -23,6 +23,7 @@ struct GlassBackground: ViewModifier {
         // 案1 機材ふう: ガラスをやめ、ほぼ黒の板に細い線の枠(角は小さめ)
         let r = min(cornerRadius, 12)
         content
+            .background(RoundedRectangle(cornerRadius: r, style: .continuous).fill(Color(uiColor: .systemBackground)))
             .background(RoundedRectangle(cornerRadius: r, style: .continuous).fill(Color.primary.opacity(0.04)))
             .overlay(RoundedRectangle(cornerRadius: r, style: .continuous).stroke(Kizai.line, lineWidth: 1))
     }
@@ -200,6 +201,7 @@ struct IncomingPreviewScreen: View {
 
 struct PhotoScreen: View {
     @EnvironmentObject var model: AppModel
+    @Environment(\.turned) private var turned
     let photo: StoredPhoto
 
     var body: some View {
@@ -218,6 +220,7 @@ struct PhotoScreen: View {
                             .frame(width: area.size.width, height: area.size.height)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .clipped()
                     controls(wide: true)
                         .frame(width: 200)
                         .padding(.vertical, 12)
@@ -302,7 +305,8 @@ struct PhotoScreen: View {
                 VStack(spacing: 2) {
                     TText("受け取った時刻").font(.caption).foregroundStyle(.secondary)
                     TText(photo.receivedAt.jaTime)
-                        .font(Kizai.gauge(26, weight: .medium))
+                        // 縦向き(文字を縦に並べる)のときは、列に収まるよう小さめ
+                        .font(Kizai.gauge(turned ? 17 : 26, weight: .medium))
                         .foregroundStyle(Kizai.amber)
                 }
                 LibraryNoteBadge(note: model.libraryNote)
