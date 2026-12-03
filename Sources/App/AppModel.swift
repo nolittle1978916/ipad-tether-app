@@ -89,13 +89,12 @@ final class AppModel: ObservableObject {
     }
 
     func receive(_ data: Data) {
-        incomingPreview = nil
-        incomingTimer?.invalidate()
         guard let p = store.add(jpeg: data) else {
+            incomingPreview = nil
+            incomingTimer?.invalidate()
             camera.note("届いたデータを写真として読めませんでした(\(data.count) バイト)")
             return
         }
-        wake()
         if saveToLibrary {
             PhotoLibrarySaver.save(jpeg: data) { [weak self] outcome in
                 switch outcome {
@@ -105,11 +104,25 @@ final class AppModel: ObservableObject {
                 }
             }
         }
-        if isBusy {
-            newArrivals.append(p.id)
-        } else {
-            shownPhotoID = p.id
-            screen = .last
+        // 0.21.2(31): 画面に出す大きさの絵を、先に裏で作ってから画面を切りかえる
+        // (切りかえてから作ると、灰色の待ちの絵が一瞬出るため。その間は見本の絵を出したままにする)
+        let t0 = Date()
+        Task { @MainActor [weak self] in
+            let cg = await Task.detached(priority: .userInitiated) { PrintImage.decode(data, maxPixel: 2400) }.value
+            guard let self = self else { return }
+            if let cg = cg {
+                ImageCache.shared.setObject(UIImage(cgImage: cg), forKey: "\(p.id)-2400" as NSString)
+            }
+            self.camera.note(String(format: "画面に出す絵を作りました(%.2f 秒)", Date().timeIntervalSince(t0)))
+            self.incomingPreview = nil
+            self.incomingTimer?.invalidate()
+            self.wake()
+            if self.isBusy {
+                self.newArrivals.append(p.id)
+            } else {
+                self.shownPhotoID = p.id
+                self.screen = .last
+            }
         }
     }
 

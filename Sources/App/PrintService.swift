@@ -159,6 +159,9 @@ final class PrintService: ObservableObject, @unchecked Sendable {
 
     private func work(_ jobs: [Job], mode: PrintMode, correction: PrintCorrection) {
         var done = 0
+        let tAll = Date()
+        // 0.21.2(31): どこに時間がかかっているかを見るため、印刷の記録に経過時間をつける
+        func el() -> String { String(format: "[%.1f 秒] ", Date().timeIntervalSince(tAll)) }
         for (i, job) in jobs.enumerated() {
             if stopRequested { break }
             DispatchQueue.main.async { [weak self] in self?.current = i + 1 }
@@ -167,7 +170,7 @@ final class PrintService: ObservableObject, @unchecked Sendable {
             let bytes: [UInt8]
             do {
                 let prep = try PrintImage.prepare(source: job.jpeg, mode: mode, correction: correction, crop: job.crop)
-                add("送る画像(\(mode.label)): " + prep.note)
+                add(el() + "送る画像(\(mode.label)): " + prep.note)
                 bytes = [UInt8](prep.jpeg)
             } catch {
                 set(.failed("画像を作れませんでした: \(error)"), "\(i + 1) 枚目の画像を作れませんでした")
@@ -180,6 +183,7 @@ final class PrintService: ObservableObject, @unchecked Sendable {
             self.ble = ble
             do {
                 try ble.connect(timeout: 40)
+                add(el() + "Link+ につながりました")
                 let client = LinkPlusClient(transport: ble) { [weak self] line in self?.add(line) }
                 client.onProgress = { [weak self] sent, all in
                     let f = all > 0 ? Double(sent) / Double(all) : 0
@@ -188,7 +192,7 @@ final class PrintService: ObservableObject, @unchecked Sendable {
                 self.client = client
                 set(.sending(0), "画像を送っています(\(i + 1) / \(jobs.count) 枚目)")
                 let r = try client.run(.print(jpeg: bytes, design: mode == .design))
-                add("結果: " + r.summary)
+                add(el() + "結果: " + r.summary)
                 // 印刷の前に読んだ電池と、印刷のあとのフィルム残りを覚える
                 self.apply(r.info, filmOverride: r.filmAfter >= 0 ? r.filmAfter : nil)
                 if r.sentPrintCommand { done += 1 }
