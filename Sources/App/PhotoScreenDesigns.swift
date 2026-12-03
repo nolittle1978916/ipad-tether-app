@@ -153,6 +153,22 @@ struct LibraryNoteBadge: View {
 
 // MARK: G2 写真の画面(写真を高さいっぱいに、ボタンは細い列)
 
+/// 写真の場所の真ん中に、写真の長い辺が「場所の短い辺」の長さになるように出す。
+/// こうすると、横で撮った写真と縦で撮った写真の長い辺の長さが同じになる(NOLI さんの案B、2026-12-03)
+struct SameLongSidePhoto: View {
+    @EnvironmentObject var model: AppModel
+    let photo: StoredPhoto
+
+    var body: some View {
+        GeometryReader { area in
+            let side = max(0, min(area.size.width, area.size.height) - 20)
+            PhotoImage(photo: photo, url: model.store.url(for: photo), maxPixel: 2400)
+                .frame(width: side, height: side)
+                .frame(width: area.size.width, height: area.size.height)
+        }
+    }
+}
+
 struct PhotoScreen: View {
     @EnvironmentObject var model: AppModel
     let photo: StoredPhoto
@@ -162,17 +178,9 @@ struct PhotoScreen: View {
             let wide = geo.size.width > geo.size.height
             if wide {
                 HStack(spacing: 0) {
-                    // 横向き: 縦で撮った写真も横に倒して、横で撮った写真と同じ大きさで出す(写真の上が画面の左)。
-                    // NOLI さんの依頼「縦で撮っても横で撮っても、表示の大きさを同じに」(2026-12-03、案A)
-                    GeometryReader { area in
-                        let stand = photo.height > photo.width
-                        let inner = CGSize(width: area.size.width - 20, height: area.size.height - 20)
-                        PhotoImage(photo: photo, url: model.store.url(for: photo), maxPixel: 2400)
-                            .frame(width: stand ? inner.height : inner.width, height: stand ? inner.width : inner.height)
-                            .rotationEffect(.degrees(stand ? -90 : 0))
-                            .frame(width: area.size.width, height: area.size.height)
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    // 横で撮っても縦で撮っても、写真の長い辺の長さをそろえる(倒さない)。NOLI さんの案B(2026-12-03)
+                    SameLongSidePhoto(photo: photo)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                     controls(wide: true)
                         .frame(width: 200)
                         .padding(.vertical, 12)
@@ -180,17 +188,9 @@ struct PhotoScreen: View {
                 }
             } else {
                 // 縦向き: 横向きの並びを保ったまま、ボタンの列を下に回し、文字は縦書き(NOLI さんの縦向き案2、2026-12-02)。
-                // 横長の写真は横に倒して大きく出す(写真の上が画面の左)。縦長の写真は、そのまま出す。
-                // こうすると、iPad の向きによらず、縦で撮っても横で撮っても写真は同じ大きさで出る。
+                // 写真は横向きと同じく、倒さずに長い辺の長さをそろえる(NOLI さんの案B、2026-12-03)
                 VStack(spacing: 0) {
-                    GeometryReader { area in
-                        let lay = photo.width > photo.height
-                        let inner = CGSize(width: area.size.width - 20, height: area.size.height - 20)
-                        PhotoImage(photo: photo, url: model.store.url(for: photo), maxPixel: 2400)
-                            .frame(width: lay ? inner.height : inner.width, height: lay ? inner.width : inner.height)
-                            .rotationEffect(.degrees(lay ? -90 : 0))
-                            .frame(width: area.size.width, height: area.size.height)
-                    }
+                    SameLongSidePhoto(photo: photo)
                     portraitControls
                         .frame(height: 250)
                         .padding(.horizontal, 12)
