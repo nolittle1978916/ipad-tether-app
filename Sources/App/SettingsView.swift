@@ -8,6 +8,7 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var confirmDelete = false
     @AppStorage("listOnlyOnChange") private var listOnlyOnChange = true
+    @AppStorage("freeAfterReceive") private var freeAfterReceive = false
 
     private var version: String {
         let v = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
@@ -57,6 +58,9 @@ struct SettingsView: View {
                     Toggle("写真の一覧は、カメラに変化があったときだけ読む(試し)", isOn: $listOnlyOnChange)
                     Text("撮ったあとに電源を切ってもカメラが落ちない件の試しです。オンは 0.20.5 の新しいやり方、オフはこれまでのやり方(2秒ごとに読む)です。切りかえたら、カメラとの接続をいったん切って、つなぎ直してください。")
                         .font(.footnote).foregroundStyle(.secondary)
+                    Toggle("受け取ったら、カメラに「受け取り済み」を伝える(試し)", isOn: $freeAfterReceive)
+                    Text("撮ったあとに電源を切ってもカメラが落ちない件の、2つめの試しです。注意:この合図は、SDカードの写真を消す命令と同じものです。SDカードの写真が残るかは、まだ確かめていません。消えてもいい試し撮りだけで使ってください。切りかえたら、カメラとの接続をいったん切って、つなぎ直してください。")
+                        .font(.footnote).foregroundStyle(freeAfterReceive ? Color.red : Color.secondary)
                 }
 
                 Section("点検") {

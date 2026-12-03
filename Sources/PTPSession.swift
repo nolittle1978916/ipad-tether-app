@@ -168,6 +168,10 @@ final class PTPSession: @unchecked Sendable {
         /// true: 写真の一覧(0x1007)は、0xD212 に「変わったこと」が出たときだけ読む(0.20.5 の試し)。
         /// 写真を1枚でも受け取ると、電源を切ってもカメラが落ちない件で、毎回の一覧の読み取りがカメラを引き止めているかを確かめるため
         var listOnlyOnChange: Bool = false
+        /// true: 写真を受け取ったら、カメラに「受け取り済み」を伝える(DeleteObject 0x100B をその番号に送る、0.21.1 の試し)。
+        /// 富士のカメラは受け取った写真を「渡す待ちの列」に抱えたままにし、列が空でないと電源が落ちない、という見当を確かめるため。
+        /// 同じ富士の X-H2S(ケーブル)では、列から外しても SD カードの写真は消えなかったという記録がある。無線の X-H2 では未確認
+        var freeAfterReceive: Bool = false
     }
 
     private enum LoopItem: Sendable {
@@ -954,6 +958,17 @@ final class PTPSession: @unchecked Sendable {
     }
 
     /// 写真1枚の情報を読み、JPEG なら受け取る。受け取れたら 1、そうでなければ 0 を返す。
+    /// 0.21.1 の試し: 受け取り済みの写真を、カメラの「渡す待ちの列」から外してもらう(設定でオンのときだけ)
+    private func freeFromQueue(_ cmd: PTPLink, handle: UInt32, name: String) async {
+        guard config.freeAfterReceive else { return }
+        do {
+            let r = try await transact(cmd, op: 0x100B, params: [handle, 0], timeout: 10)
+            log("【試し】カメラに「受け取り済み」を伝えました(\(name)、番号 \(handle)、DeleteObject): 返事 \(codeText(r))")
+        } catch {
+            log("【試し】「受け取り済み」を伝えられませんでした(\(name)、番号 \(handle)): \(error)")
+        }
+    }
+
     private func fetchObject(_ cmd: PTPLink, handle: UInt32) async -> Int {
         do {
             let ir = try await transact(cmd, op: 0x1008, params: [handle])
@@ -971,6 +986,7 @@ final class PTPSession: @unchecked Sendable {
             let key = o.filename.isEmpty ? "" : "\(o.filename)|\(o.captureDate)"
             if !key.isEmpty && alreadyReceived(key) {
                 log("この写真(\(o.filename))は、もう受け取っています。飛ばします")
+                await freeFromQueue(cmd, handle: handle, name: o.filename)
                 return 0
             }
             let lower = o.filename.lowercased()
@@ -1005,6 +1021,7 @@ final class PTPSession: @unchecked Sendable {
             if gr.data.count >= 2 && gr.data[0] == 0xFF && gr.data[1] == 0xD8 {
                 if !key.isEmpty { onReceivedKey(key) }
                 onImage(Data(gr.data), "\(o.filename)  \(o.width)×\(o.height)  \(kb) KB  受信 \(String(format: "%.1f", sec)) 秒")
+                await freeFromQueue(cmd, handle: handle, name: o.filename)
                 return 1
             } else {
                 log("受け取ったデータが JPEG の形ではありません: " + PTPNames.hexBytes(gr.data))
