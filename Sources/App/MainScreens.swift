@@ -5,11 +5,19 @@ import UIKit
 struct RootView: View {
     @StateObject private var model = AppModel()
     @Environment(\.scenePhase) private var scenePhase
+    /// 色の案。切りかえたら画面を描き直す(Kizai.plan が読む)
+    @AppStorage("colorPlan") private var colorPlan = "keiki"
+    /// 画面に出している色の案。設定の窓を閉じたときに colorPlan に合わせる(窓を開いたまま描き直すと窓がちらつくため)
+    @State private var shownPlan = UserDefaults.standard.string(forKey: "colorPlan") ?? "keiki"
 
     var body: some View {
         TurnedContainer {
             RootContent(model: model, store: model.store, camera: model.camera, printer: model.printer)
+                .id(shownPlan)
         }
+            .onChange(of: model.showSettings) { _, open in
+                if !open && shownPlan != colorPlan { shownPlan = colorPlan }
+            }
             .environmentObject(model)
             .tint(Kizai.amberText)
             .onAppear {

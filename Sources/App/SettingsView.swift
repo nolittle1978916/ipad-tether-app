@@ -11,6 +11,7 @@ struct SettingsView: View {
     @AppStorage("freeAfterReceive") private var freeAfterReceive = true
     @AppStorage("cardRecordRawJpeg") private var cardRecordRawJpeg = false
     @AppStorage("previewThumb") private var previewThumb = true
+    @AppStorage("colorPlan") private var colorPlan = "keiki"
 
     private var version: String {
         let v = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
@@ -22,6 +23,14 @@ struct SettingsView: View {
         NavigationStack {
             ScrollViewReader { proxy in
             Form {
+                Section("見た目") {
+                    Picker("色の案", selection: $colorPlan) {
+                        Text("案A 計器(黒と琥珀色)").tag("keiki")
+                        Text("案B 銀塩(暖かい黒と霜色)").tag("ginen")
+                    }
+                    Text("ボタンや強調の色と、下地の黒の色合いが変わります。並び・大きさは同じです。この設定の窓を閉じると切りかわります。いつでも戻せます。")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
                 Section("印刷") {
                     Picker("色の補正", selection: $model.correctionRaw) {
                         Text("純正ふう").tag(PrintCorrection.official.rawValue)
