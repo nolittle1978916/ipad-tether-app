@@ -291,7 +291,7 @@ struct ConfirmPrintView: View {
                     VStack(spacing: 0) {
                         photoArea
                         Rectangle().fill(Kizai.line).frame(height: 1)
-                        panel.frame(height: min(560, g.size.height * 0.48))
+                        bottomPanel.frame(height: min(470, g.size.height * 0.42))
                     }
                 }
             }
@@ -304,7 +304,7 @@ struct ConfirmPrintView: View {
 
     private var photoArea: some View {
         ZStack(alignment: .top) {
-            Color.black
+            Color.black.ignoresSafeArea()
             if photos.count == 1, let p = photos.first {
                 PhotoImage(photo: p, url: model.store.url(for: p), maxPixel: 2400)
                     .modifier(TonePreview(tone: model.tone))
@@ -333,51 +333,87 @@ struct ConfirmPrintView: View {
 
     // MARK: 右の帯
 
+    /// 横向き: 右の帯に縦一列。縦向き: 下の帯を左右に分け、左に枚数とボタン、右に色の手直し(3つとも隠れないように)
     private var panel: some View {
         VStack(alignment: .leading, spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    Text("印刷の確認").font(.headline).foregroundStyle(Kizai.textSecondary)
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Text("フィルムを").font(.title3.weight(.semibold))
-                        Text("\(photos.count)").font(Kizai.gauge(30, weight: .bold)).foregroundStyle(Kizai.amberText)
-                        Text("枚使います").font(.title3.weight(.semibold))
-                    }
-                    CompactLevels(printer: model.printer, count: photos.count)
-                    Text("点線の内側が印刷されます。端の約2%は切れます。")
-                        .font(.footnote).foregroundStyle(Kizai.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
+                    info
                     Divider().overlay(Kizai.line)
-                    HStack {
-                        Text("色の手直し").font(.headline)
-                        Spacer()
-                        Button("元に戻す") {
-                            model.toneBrightness = 0; model.toneContrast = 0; model.toneSaturation = 0
-                        }
-                        .buttonStyle(ToolButtonStyle(small: true))
-                        .frame(width: 104)
-                        .disabled(model.tone.isNeutral)
-                    }
-                    // 明るさ・コントラスト・彩度の順(NOLI さん指定)
-                    ToneStepRow(title: "明るさ", value: $model.toneBrightness)
-                    ToneStepRow(title: "コントラスト", value: $model.toneContrast)
-                    ToneStepRow(title: "彩度", value: $model.toneSaturation)
-                    Text("この印刷だけに使い、印刷が始まると 0 にもどります。写真の色は目安です。")
-                        .font(.caption).foregroundStyle(Kizai.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
+                    toneBox
                 }
                 .padding(20)
             }
-            VStack(spacing: 10) {
-                Button { dismiss() } label: { Label("やめる", systemImage: "xmark") }
-                    .buttonStyle(ToolButtonStyle())
-                ConfirmPrintButton(model: model, printer: model.printer)
-            }
-            .padding(.horizontal, 20)
-            .padding(.vertical, 14)
+            actions
+                .padding(.horizontal, 20)
+                .padding(.vertical, 14)
         }
         .foregroundStyle(Kizai.textPrimary)
         .background(Kizai.bgPanel)
+    }
+
+    private var bottomPanel: some View {
+        HStack(alignment: .top, spacing: 0) {
+            VStack(alignment: .leading, spacing: 14) {
+                info
+                Spacer(minLength: 0)
+                actions
+            }
+            .padding(20)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            Rectangle().fill(Kizai.line).frame(width: 1)
+            ScrollView {
+                toneBox.padding(20)
+            }
+            .frame(maxWidth: .infinity)
+        }
+        .foregroundStyle(Kizai.textPrimary)
+        .background(Kizai.bgPanel.ignoresSafeArea())
+    }
+
+    private var info: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("印刷の確認").font(.headline).foregroundStyle(Kizai.textSecondary)
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text("フィルムを").font(.title3.weight(.semibold))
+                Text("\(photos.count)").font(Kizai.gauge(30, weight: .bold)).foregroundStyle(Kizai.amberText)
+                Text("枚使います").font(.title3.weight(.semibold))
+            }
+            CompactLevels(printer: model.printer, count: photos.count)
+            Text("点線の内側が印刷されます。端の約2%は切れます。")
+                .font(.footnote).foregroundStyle(Kizai.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var toneBox: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Text("色の手直し").font(.headline)
+                Spacer()
+                Button("元に戻す") {
+                    model.toneBrightness = 0; model.toneContrast = 0; model.toneSaturation = 0
+                }
+                .buttonStyle(ToolButtonStyle(small: true))
+                .frame(width: 104)
+                .disabled(model.tone.isNeutral)
+            }
+            // 明るさ・コントラスト・彩度の順(NOLI さん指定)
+            ToneStepRow(title: "明るさ", value: $model.toneBrightness)
+            ToneStepRow(title: "コントラスト", value: $model.toneContrast)
+            ToneStepRow(title: "彩度", value: $model.toneSaturation)
+            Text("この印刷だけに使い、印刷が始まると 0 にもどります。写真の色は目安です。")
+                .font(.caption).foregroundStyle(Kizai.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var actions: some View {
+        VStack(spacing: 10) {
+            Button { dismiss() } label: { Label("やめる", systemImage: "xmark") }
+                .buttonStyle(ToolButtonStyle())
+            ConfirmPrintButton(model: model, printer: model.printer)
+        }
     }
 }
 
