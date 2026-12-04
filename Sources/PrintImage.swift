@@ -80,12 +80,12 @@ enum PrintImage {
 
     // MARK: 作る
 
-    static func prepare(source: Data, mode: PrintMode, correction: PrintCorrection = .none, crop: CropRect? = nil) throws -> PreparedImage {
+    static func prepare(source: Data, mode: PrintMode, correction: PrintCorrection = .none, crop: CropRect? = nil, tone: PrintTone = PrintTone()) throws -> PreparedImage {
         guard let img = decode(source, maxPixel: 2400) else { throw PrintImageError.unreadable }
-        return try prepare(image: img, mode: mode, correction: correction, crop: crop)
+        return try prepare(image: img, mode: mode, correction: correction, crop: crop, tone: tone)
     }
 
-    static func prepare(image img: CGImage, mode: PrintMode, correction: PrintCorrection, crop: CropRect? = nil) throws -> PreparedImage {
+    static func prepare(image img: CGImage, mode: PrintMode, correction: PrintCorrection, crop: CropRect? = nil, tone: PrintTone = PrintTone()) throws -> PreparedImage {
         let w = img.width
         let h = img.height
         let landscape = w >= h
@@ -131,6 +131,8 @@ enum PrintImage {
         }
         // 色の補正(補正なしのときは何もしない)
         PrintColor.apply(correction, ctx: ctx)
+        // 明るさ・彩度の手直し(0 のときは何もしない)
+        PrintColor.apply(tone: tone, ctx: ctx)
         guard let out = ctx.makeImage() else { throw PrintImageError.drawFailed }
 
         // 上限に収まる、いちばん高い画質を探す(4:2:0 の標準 JPEG になるものだけ)。
@@ -158,7 +160,7 @@ enum PrintImage {
         if foundOpt == nil && smallest == Int.max { throw PrintImageError.encodeFailed }
         guard let found = foundOpt else { throw PrintImageError.tooLarge(smallest) }
         let orient = landscape ? "横長の写真を右に90度回して" : "縦長の写真をそのまま"
-        let colorNote = correction == .none ? "" : "・色の補正「\(correction.label)」"
+        let colorNote = (correction == .none ? "" : "・色の補正「\(correction.label)」") + (tone.isNeutral ? "" : "・\(tone.label)")
         let note = "元 \(w)×\(h) → \(cw)×\(ch) に切り取り → \(orient) \(W)×\(H) / JPEG \(found.0.count) バイト(画質 \(String(format: "%.2f", found.1))\(softNote)\(colorNote))"
         return PreparedImage(jpeg: found.0, width: W, height: H, quality: found.1, note: note)
     }

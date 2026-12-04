@@ -141,6 +141,28 @@ do {
     check(false, "画像づくりに失敗 \(error)")
 }
 
+// MARK: 2b. 明るさ・コントラスト・彩度の手直し
+
+print("== 明るさ・コントラスト・彩度")
+do {
+    func px(_ r: UInt8, _ g: UInt8, _ b: UInt8, _ t: PrintTone) -> (Int, Int, Int) {
+        var a: [UInt8] = [r, g, b, 0]
+        a.withUnsafeMutableBufferPointer { PrintColor.apply(tone: t, rgbx: $0.baseAddress!, width: 1, height: 1, bytesPerRow: 4) }
+        return (Int(a[0]), Int(a[1]), Int(a[2]))
+    }
+    check(px(120, 80, 40, PrintTone()) == (120, 80, 40), "手直しなしは、色を変えない")
+    let up = px(128, 128, 128, PrintTone(brightness: 1)), dn = px(128, 128, 128, PrintTone(brightness: -1))
+    check(up.0 > 128 && dn.0 < 128, "明るさ+1で明るく、-1で暗くなる(\(dn.0) / \(up.0))")
+    check(px(255, 255, 255, PrintTone(brightness: 2)) == (255, 255, 255) && px(0, 0, 0, PrintTone(brightness: -2)) == (0, 0, 0), "白と黒の端は動かない")
+    let s0 = px(180, 120, 90, PrintTone()), s1 = px(180, 120, 90, PrintTone(saturation: 2))
+    check((s1.0 - s1.2) > (s0.0 - s0.2), "彩度+2で、色の差が広がる(\(s0) → \(s1))")
+    check(px(128, 128, 128, PrintTone(saturation: 2)) == (128, 128, 128), "灰色は、彩度を上げても灰色のまま")
+    let c1 = px(200, 200, 200, PrintTone(contrast: 2)), c2 = px(60, 60, 60, PrintTone(contrast: 2))
+    check(c1.0 > 200 && c2.0 < 60, "コントラスト+2で、明るい所はより明るく、暗い所はより暗く")
+    let c3 = px(200, 200, 200, PrintTone(contrast: -2))
+    check(c3.0 < 200, "コントラスト-2で、明るい所が中間に寄る")
+}
+
 // MARK: 3. 写真の保存係
 
 print("== 写真の保存係")

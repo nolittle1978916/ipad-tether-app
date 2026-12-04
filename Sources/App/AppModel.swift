@@ -49,6 +49,13 @@ final class AppModel: ObservableObject {
         didSet { UserDefaults.standard.set(correctionRaw, forKey: "correctionV2") }
     }
 
+    /// 印刷の明るさ・彩度・コントラスト(どれも -2〜+2)。印刷の確認の窓で、その回だけ少し直すためのもの。
+    /// 直したまま忘れて次の印刷まで変わらないよう、印刷を始めたら 0 にもどす(NOLI さん 2026-12-04「実際に印刷するときはちょっと修正することがあるかも」)
+    @Published var toneBrightness = 0
+    @Published var toneSaturation = 0
+    @Published var toneContrast = 0
+    var tone: PrintTone { PrintTone(brightness: toneBrightness, saturation: toneSaturation, contrast: toneContrast) }
+
     private var lastTouch = Date()
     private var dimTimer: Timer?
     static let dimAfter: TimeInterval = 5 * 60
@@ -191,6 +198,8 @@ final class AppModel: ObservableObject {
         guard !jobs.isEmpty else { return }
         printer.mode = printMode
         printer.correction = PrintCorrection(rawValue: correctionRaw) ?? .official
+        printer.tone = tone
+        toneBrightness = 0; toneSaturation = 0; toneContrast = 0
         printer.start(jobs)
     }
 

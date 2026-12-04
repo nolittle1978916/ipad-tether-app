@@ -58,6 +58,8 @@ final class PrintService: ObservableObject, @unchecked Sendable {
     var mode: PrintMode = .design
     /// 色の補正(今夜のテスト12の結果で決める。決まるまでは補正なし)
     var correction: PrintCorrection = .none
+    /// 明るさ・彩度の手直し(印刷の確認の窓で選ぶ)
+    var tone = PrintTone()
 
     private var client: LinkPlusClient?
     private var ble: LinkPlusBLE?
@@ -137,10 +139,11 @@ final class PrintService: ObservableObject, @unchecked Sendable {
         message = "印刷の準備をしています"
         let mode = self.mode
         let correction = self.correction
+        let tone = self.tone
         Task { @MainActor in ScreenAwake.hold("print") }
         bleQueue.async { [weak self] in
             guard let self = self else { return }
-            self.work(jobs, mode: mode, correction: correction)
+            self.work(jobs, mode: mode, correction: correction, tone: tone)
             DispatchQueue.main.async { self.isRunning = false }
             Task { @MainActor in ScreenAwake.release("print") }
         }
@@ -164,7 +167,7 @@ final class PrintService: ObservableObject, @unchecked Sendable {
         UIPasteboard.general.string = lines.joined(separator: "\n")
     }
 
-    private func work(_ jobs: [Job], mode: PrintMode, correction: PrintCorrection) {
+    private func work(_ jobs: [Job], mode: PrintMode, correction: PrintCorrection, tone: PrintTone) {
         var done = 0
         let tAll = Date()
         // 0.21.2(31): どこに時間がかかっているかを見るため、印刷の記録に経過時間をつける
@@ -177,7 +180,7 @@ final class PrintService: ObservableObject, @unchecked Sendable {
             setFailedBeforePrint(true)
             let bytes: [UInt8]
             do {
-                let prep = try PrintImage.prepare(source: job.jpeg, mode: mode, correction: correction, crop: job.crop)
+                let prep = try PrintImage.prepare(source: job.jpeg, mode: mode, correction: correction, crop: job.crop, tone: tone)
                 add(el() + "送る画像(\(mode.label)): " + prep.note)
                 bytes = [UInt8](prep.jpeg)
             } catch {

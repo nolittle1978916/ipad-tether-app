@@ -119,3 +119,66 @@ extension PrintColor {
         }
     }
 }
+
+// MARK: 明るさ・彩度の手直し(印刷の確認の窓で選ぶ。NOLI さん 2026-12-04「念のために彩度を少し上げる」「明るさを少し上下」)
+
+/// 印刷の明るさ・コントラスト・彩度の段階。どれも -2〜+2。0 は何も変えない
+/// (NOLI さん 2026-12-04「コントラストを上下させられるボタンも」)
+struct PrintTone: Equatable {
+    var brightness = 0
+    var saturation = 0
+    var contrast = 0
+
+    static let range = -2...2
+
+    var isNeutral: Bool { brightness == 0 && saturation == 0 && contrast == 0 }
+
+    /// 明るさ: 中間の明るさを1段で約6%動かす曲線(白と黒の端は動かさない)
+    var gamma: Double { pow(0.85, Double(brightness)) }
+    /// 彩度: 1段で 12% 上げ下げ
+    var saturationFactor: Double { 1 + 0.12 * Double(saturation) }
+    /// コントラスト: 1段で 10%(中間の明るさを中心に、明暗の差を広げる・せばめる)
+    var contrastFactor: Double { 1 + 0.10 * Double(contrast) }
+
+    var label: String {
+        var parts: [String] = []
+        if brightness != 0 { parts.append("明るさ\(brightness > 0 ? "+" : "")\(brightness)") }
+        if contrast != 0 { parts.append("コントラスト\(contrast > 0 ? "+" : "")\(contrast)") }
+        if saturation != 0 { parts.append("彩度\(saturation > 0 ? "+" : "")\(saturation)") }
+        return parts.joined(separator: "・")
+    }
+}
+
+extension PrintColor {
+    /// 8 ビットの RGBX の画像を、その場で明るさ・彩度だけ変える
+    static func apply(tone: PrintTone, ctx: CGContext) {
+        guard !tone.isNeutral, let base = ctx.data else { return }
+        apply(tone: tone, rgbx: base.assumingMemoryBound(to: UInt8.self), width: ctx.width, height: ctx.height, bytesPerRow: ctx.bytesPerRow)
+    }
+
+    static func apply(tone: PrintTone, rgbx: UnsafeMutablePointer<UInt8>, width: Int, height: Int, bytesPerRow: Int) {
+        guard !tone.isNeutral else { return }
+        let g = tone.gamma
+        var curve = [Double](repeating: 0, count: 256)
+        let c = tone.contrastFactor
+        for i in 0..<256 {
+            let v = pow(Double(i) / 255, g)
+            curve[i] = 255 * min(1, max(0, 0.5 + (v - 0.5) * c))
+        }
+        let k = tone.saturationFactor
+        for y in 0..<height {
+            var px = rgbx + y * bytesPerRow
+            for _ in 0..<width {
+                var r = curve[Int(px[0])], gg = curve[Int(px[1])], b = curve[Int(px[2])]
+                if k != 1 {
+                    let l = 0.299 * r + 0.587 * gg + 0.114 * b
+                    r = l + (r - l) * k; gg = l + (gg - l) * k; b = l + (b - l) * k
+                }
+                px[0] = UInt8(max(0, min(255, Int(r.rounded()))))
+                px[1] = UInt8(max(0, min(255, Int(gg.rounded()))))
+                px[2] = UInt8(max(0, min(255, Int(b.rounded()))))
+                px += 4
+            }
+        }
+    }
+}

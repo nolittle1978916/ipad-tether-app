@@ -298,6 +298,7 @@ struct ConfirmPrintView: View {
                         PhotoImage(photo: p, url: model.store.url(for: p), maxPixel: 1000)
                             .aspectRatio(CGFloat(max(p.width, 1)) / CGFloat(max(p.height, 1)), contentMode: .fit)
                             .frame(maxWidth: 520, maxHeight: 320)
+                            .modifier(TonePreview(tone: model.tone))
                     } else {
                         // 何枚でも全部が見えるように、入りきらない分は次の行に並べる(0.20.5 の画面の写しで、3枚目が右に切れていた)
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 200, maximum: 260), spacing: 16)], spacing: 16) {
@@ -305,11 +306,14 @@ struct ConfirmPrintView: View {
                                 VStack(spacing: 6) {
                                     PhotoImage(photo: p, url: model.store.url(for: p), maxPixel: 800)
                                         .frame(height: 170)
+                                        .modifier(TonePreview(tone: model.tone))
                                     Text("\(i + 1) 枚目").font(.headline)
                                 }
                             }
                         }
                     }
+                    ToneAdjustBox(model: model)
+                        .frame(maxWidth: 560)
                 }
                 .padding(.horizontal, 20)
                 .padding(.vertical, 16)
@@ -329,6 +333,95 @@ struct ConfirmPrintView: View {
             }
             .navigationTitle("印刷の確認")
             .navigationBarTitleDisplayMode(.inline)
+        }
+    }
+}
+
+// MARK: 印刷の色の手直し(明るさ・コントラスト・彩度)。ふだんは閉じておき、必要なときだけ開く
+
+/// 見本の絵に、手直しのおおよその見え方をつける(印刷する画像と同じ計算ではないので、目安)
+struct TonePreview: ViewModifier {
+    let tone: PrintTone
+
+    func body(content: Content) -> some View {
+        content
+            .brightness(0.05 * Double(tone.brightness))
+            .contrast(tone.contrastFactor)
+            .saturation(tone.saturationFactor)
+    }
+}
+
+struct ToneAdjustBox: View {
+    @ObservedObject var model: AppModel
+    @State private var open = false
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Button { withAnimation(.easeOut(duration: 0.2)) { open.toggle() } } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: "slider.horizontal.3")
+                    Text("色の手直し").font(.headline)
+                    if !model.tone.isNeutral {
+                        Text(model.tone.label).font(.subheadline.weight(.semibold)).foregroundStyle(Kizai.amberText)
+                    } else {
+                        Text("なし").font(.subheadline).foregroundStyle(Kizai.textSecondary)
+                    }
+                    Spacer()
+                    Image(systemName: open ? "chevron.up" : "chevron.down").foregroundStyle(Kizai.textSecondary)
+                }
+                .padding(.horizontal, 16)
+                .frame(minHeight: 48)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            if open {
+                Divider().overlay(Kizai.line)
+                VStack(spacing: 10) {
+                    ToneRow(title: "明るさ", value: $model.toneBrightness)
+                    ToneRow(title: "コントラスト", value: $model.toneContrast)
+                    ToneRow(title: "彩度", value: $model.toneSaturation)
+                    HStack {
+                        Text("この印刷だけに使います。印刷が始まると 0 にもどります。見本の絵の色は目安です。")
+                            .font(.footnote).foregroundStyle(Kizai.textSecondary)
+                        Spacer(minLength: 8)
+                        Button("元に戻す") {
+                            model.toneBrightness = 0; model.toneContrast = 0; model.toneSaturation = 0
+                        }
+                        .buttonStyle(ToolButtonStyle(small: true))
+                        .frame(width: 110)
+                        .disabled(model.tone.isNeutral)
+                    }
+                }
+                .padding(16)
+            }
+        }
+        .glass(12)
+        .onAppear { if !model.tone.isNeutral { open = true } }
+    }
+}
+
+private struct ToneRow: View {
+    let title: String
+    @Binding var value: Int
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Text(title).font(.body.weight(.semibold)).frame(width: 120, alignment: .leading)
+            Button { value = max(PrintTone.range.lowerBound, value - 1) } label: { Image(systemName: "minus") }
+                .buttonStyle(ToolButtonStyle(small: true))
+                .frame(width: 64)
+                .disabled(value <= PrintTone.range.lowerBound)
+                .accessibilityLabel("\(title)を下げる")
+            Text(value == 0 ? "0" : (value > 0 ? "+\(value)" : "\(value)"))
+                .font(Kizai.gauge(22, weight: .bold))
+                .foregroundStyle(value == 0 ? Kizai.textPrimary : Kizai.amberText)
+                .frame(width: 52)
+            Button { value = min(PrintTone.range.upperBound, value + 1) } label: { Image(systemName: "plus") }
+                .buttonStyle(ToolButtonStyle(small: true))
+                .frame(width: 64)
+                .disabled(value >= PrintTone.range.upperBound)
+                .accessibilityLabel("\(title)を上げる")
+            Spacer(minLength: 0)
         }
     }
 }
