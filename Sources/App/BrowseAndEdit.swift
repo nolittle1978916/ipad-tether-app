@@ -312,18 +312,20 @@ struct ConfirmPrintView: View {
                             }
                         }
                     }
-                    ToneAdjustBox(model: model)
-                        .frame(maxWidth: 560)
                 }
                 .padding(.horizontal, 20)
                 .padding(.vertical, 16)
                 .frame(maxWidth: .infinity)
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                HStack(spacing: 14) {
-                    Button { dismiss() } label: { Label("やめる", systemImage: "xmark") }
-                        .buttonStyle(ToolButtonStyle())
-                    ConfirmPrintButton(model: model, printer: model.printer)
+                // 色の手直しは、ボタンのすぐ上にいつも見えるように置く(ふだんは閉じた1行。開くと見本の絵の上の場所が狭くなる)
+                VStack(spacing: 12) {
+                    ToneAdjustBox(model: model)
+                    HStack(spacing: 14) {
+                        Button { dismiss() } label: { Label("やめる", systemImage: "xmark") }
+                            .buttonStyle(ToolButtonStyle())
+                        ConfirmPrintButton(model: model, printer: model.printer)
+                    }
                 }
                 .frame(maxWidth: 560)
                 .padding(.horizontal, 20)
