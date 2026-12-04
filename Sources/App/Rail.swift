@@ -26,7 +26,7 @@ private struct RailButtonBody: View {
             .foregroundStyle(main ? (isEnabled ? Kizai.accentInk : Kizai.textSecondary)
                              : (destructive ? Color(red: 0.92, green: 0.34, blue: 0.34) : (isEnabled ? Kizai.textPrimary : Kizai.textSecondary)))
             .frame(width: size, height: size)
-            .background(Circle().fill(main ? (isEnabled ? Kizai.amber : Kizai.line) : Kizai.bgPanel))
+            .background(Circle().fill(main ? (isEnabled ? Kizai.amber : Kizai.railButton) : Kizai.railButton))
             .overlay(Circle().stroke(main ? Color.clear : Kizai.line, lineWidth: 1))
             .shadow(color: main && isEnabled ? Kizai.amber.opacity(0.35) : .clear, radius: 10)
             .scaleEffect(configuration.isPressed ? 0.96 : 1)
@@ -53,7 +53,7 @@ struct RailItem: View {
             TText(title)
                 .font(.system(size: 10, weight: .semibold))
                 .kerning(1.4)
-                .foregroundStyle(isEnabled ? Kizai.textSecondary : Kizai.textSecondary.opacity(0.5))
+                .foregroundStyle(isEnabled ? Kizai.railLabel : Kizai.railLabel.opacity(0.5))
                 .lineLimit(1)
                 .fixedSize()
         }
@@ -84,8 +84,7 @@ struct Rail: View {
         .padding(.vertical, 20)
         .frame(width: Kizai.railWidth)
         .frame(maxHeight: .infinity)
-        .background(Kizai.bgBase.opacity(0.82))
-        .background(Kizai.bgRail)
+        .background(Kizai.railFill)
         .overlay(alignment: railLeft ? .trailing : .leading) { Rectangle().fill(Kizai.line).frame(width: 1) }
     }
 
@@ -94,7 +93,7 @@ struct Rail: View {
         if model.incomingPreview != nil && !model.isBusy {
             VStack(spacing: 6) {
                 ProgressView().controlSize(.regular).tint(Kizai.amberText)
-                TText("受信中").font(.system(size: 10, weight: .semibold)).kerning(1.4).foregroundStyle(Kizai.textSecondary)
+                TText("受信中").font(.system(size: 10, weight: .semibold)).kerning(1.4).foregroundStyle(Kizai.railLabel)
             }
             .frame(height: Kizai.mainButton + 18)
         } else if model.screen == .last, let p = model.shownPhoto {

@@ -59,6 +59,11 @@ enum Kizai {
     static var stYellow: Color { dyn(0xE6CC6E, 0x806300) }
     static var stOrange: Color { dyn(0xE7A568, 0x9D4A12) }
     static var stRed: Color { dyn(0xEF7D80, 0xAA2631) }
+    /// ボタンの列の地と丸いボタン(NOLI さん 2026-12-04「案2 中くらいのグレー」。暗い表示だけグレー、明るい表示はこれまでの色)
+    static var railFill: Color { dyn(0x4A4D52, 0xE8E7E4) }
+    static var railButton: Color { dyn(0x5E6268, 0xFFFFFF) }
+    /// 列の名前の文字(グレーの地でも読めるよう、暗い表示では少し明るく)
+    static var railLabel: Color { dyn(0xFFFFFF, 0x000000, 0.82, 0.60) }
     /// 案C: 右の操作列の幅
     static let columnWidth: CGFloat = 130
     /// いまの案の、右の列の幅
