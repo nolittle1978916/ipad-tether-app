@@ -101,6 +101,7 @@ private struct IconVLabel: View {
 
 /// 案Cの右の操作列
 struct ColumnV3: View {
+    @Environment(\.railLeft) private var railLeft
     @ObservedObject var model: AppModel
     @ObservedObject var camera: CameraService
     @ObservedObject var printer: PrintService
@@ -129,7 +130,7 @@ struct ColumnV3: View {
         .frame(width: Kizai.columnWidth)
         .frame(maxHeight: .infinity)
         .background(Kizai.bgRail)
-        .overlay(alignment: .leading) { Rectangle().fill(Kizai.line).frame(width: 0.75) }
+        .overlay(alignment: railLeft ? .trailing : .leading) { Rectangle().fill(Kizai.line).frame(width: 0.75) }
         .onAppear { blink = true }
     }
 

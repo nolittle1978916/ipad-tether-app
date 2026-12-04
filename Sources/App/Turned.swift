@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 // iPad を縦にしたときも、横向きの画面の並び・大きさ・位置をそのまま保ち、文字の向きだけ変える
 // (NOLI さんの依頼、2026-12-03。iPhone のカメラアプリのような作り)。
@@ -9,7 +10,67 @@ private struct TurnedKey: EnvironmentKey {
     static let defaultValue = false
 }
 
+private struct RailLeftKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+/// ボタンの列を、iPad の画面側のカメラ(前のカメラ)がある辺に置くための、いまの向き(NOLI さん 2026-12-04)。
+/// iPad mini 7 の前のカメラは、縦に持ったときの上の短い辺にある。
+/// - 横向き・カメラが右: 列は右 / 横向き・カメラが左: 列は左
+/// - 縦向き(カメラが上): 列は上 / 上下さかさま(カメラが下): 列は下
+@MainActor
+final class CameraEdge: ObservableObject {
+    static let shared = CameraEdge()
+    @Published private(set) var orientation: UIInterfaceOrientation = .landscapeLeft
+    private var token: NSObjectProtocol?
+
+    private init() {
+        UIDevice.current.beginGeneratingDeviceOrientationNotifications()
+        token = NotificationCenter.default.addObserver(forName: UIDevice.orientationDidChangeNotification, object: nil, queue: .main) { _ in
+            Task { @MainActor in CameraEdge.shared.refreshSoon() }
+        }
+        refresh()
+    }
+
+    /// 画面が回り終わるまで少し時間がかかるので、何回か読み直す
+    func refreshSoon() {
+        refresh()
+        for d in [0.15, 0.4, 0.8] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + d) { [weak self] in self?.refresh() }
+        }
+    }
+
+    func refresh() {
+        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .first { $0.activationState == .foregroundActive } ?? UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+        guard let o = scene?.interfaceOrientation, o != .unknown, o != orientation else { return }
+        orientation = o
+    }
+
+    /// 横向きの画面(回す前)で、列を左に置くか
+    var railLeft: Bool {
+        #if DEBUG
+        // 画面の写し(開発用)で、カメラの辺を決めて写すとき
+        let a = ProcessInfo.processInfo.arguments
+        if let i = a.firstIndex(of: "-camSide"), i + 1 < a.count { return a[i + 1] == "left" || a[i + 1] == "top" }
+        #endif
+        switch orientation {
+        case .landscapeLeft: return false   // ホーム側(下の辺)が左 → カメラは右
+        case .landscapeRight: return true   // カメラは左
+        case .portrait: return true          // 縦向きは時計回りに90度回して出すので、左の列が上に来る
+        case .portraitUpsideDown: return false
+        default: return false
+        }
+    }
+}
+
 extension EnvironmentValues {
+    /// true: ボタンの列を(回す前の横向きの画面で)左に置く
+    var railLeft: Bool {
+        get { self[RailLeftKey.self] }
+        set { self[RailLeftKey.self] = newValue }
+    }
+
     /// true: いまは iPad が縦向きで、横向きの画面を回して出している
     var turned: Bool {
         get { self[TurnedKey.self] }
@@ -20,6 +81,7 @@ extension EnvironmentValues {
 /// 縦向きのときは、中身を横向きの大きさで並べてから、時計回りに90度回して出す
 struct TurnedContainer<Content: View>: View {
     @ViewBuilder var content: () -> Content
+    @ObservedObject private var edge = CameraEdge.shared
 
     var body: some View {
         // 中身は1つだけにして、大きさと回し方だけを変える(iPad を回しても、切り抜きの途中や選んだ写真が消えないように)
@@ -27,12 +89,14 @@ struct TurnedContainer<Content: View>: View {
             let portrait = g.size.height > g.size.width
             content()
                 .environment(\.turned, portrait)
+                .environment(\.railLeft, edge.railLeft)
                 .frame(width: portrait ? g.size.height : g.size.width, height: portrait ? g.size.width : g.size.height)
                 .rotationEffect(.degrees(portrait ? 90 : 0))
                 .frame(width: g.size.width, height: g.size.height)
         }
         .ignoresSafeArea()   // 案A: 画面のふちまで使う(写真をできるだけ大きく)
         .background(Kizai.bgBase.ignoresSafeArea())
+        .onAppear { edge.refreshSoon() }
     }
 }
 

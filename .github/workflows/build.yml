@@ -165,6 +165,15 @@ jobs:
               sleep 6
               xcrun simctl io "$UDID" screenshot "screens/$o-$s.png"
             done
+            # カメラが右の辺にあるとき(列は右)。シミュレーターの横向きはカメラが左になるので、決めて写す
+            if [ "$o" = landscape ]; then
+              for s in waiting last last-low arrival; do
+                xcrun simctl terminate "$UDID" dev.ipadtether.practice 2>/dev/null || true
+                xcrun simctl launch "$UDID" dev.ipadtether.practice -uiShot "$s" -camSide right
+                sleep 6
+                xcrun simctl io "$UDID" screenshot "screens/camright-$o-$s.png"
+              done
+            fi
             # 案C(仕様書 v3)
             for s in waiting off last arrival last-low last-empty browser crop confirm1 printing printfail settings; do
               xcrun simctl terminate "$UDID" dev.ipadtether.practice 2>/dev/null || true

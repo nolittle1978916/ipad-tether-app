@@ -50,11 +50,16 @@ struct RootContent: View {
     /// 案C: 接続を切る確かめは、右の列の中で行う
     @State private var confirmV3 = false
     @Environment(\.turned) private var turned
+    /// ボタンの列を左に置く(iPad の画面側のカメラが左、または縦向きで上にあるとき)
+    @Environment(\.railLeft) private var railLeft
+
+    private var railEdge: Edge.Set { railLeft ? .leading : .trailing }
+    private var farEdge: Edge.Set { railLeft ? .trailing : .leading }
 
     var body: some View {
         NavigationStack {
             // 仕様書 v2.1(NOLI さん 2026-12-04 採用): 写真エリアを全面に、右端に幅68の操作レールを重ねる。上の帯は作らない
-            ZStack(alignment: .trailing) {
+            ZStack(alignment: railLeft ? .leading : .trailing) {
                 Group {
                     if let pv = model.incomingPreview, !model.isBusy {
                         IncomingPreviewScreen(image: pv)
@@ -64,24 +69,24 @@ struct RootContent: View {
                         WaitingV3(model: model, camera: camera, store: store)
                     } else {
                         WaitingView()
-                            .padding(.trailing, Kizai.railWidth)
+                            .padding(railEdge, Kizai.railWidth)
                     }
                 }
                 // 案C: 写真は右の列(幅130)に重ねない
-                .padding(.trailing, Kizai.v3 ? Kizai.columnWidth : 0)
+                .padding(railEdge, Kizai.v3 ? Kizai.columnWidth : 0)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .overlay(alignment: .bottomLeading) {
+                .overlay(alignment: railLeft ? .bottomTrailing : .bottomLeading) {
                     if !Kizai.v3 {
                         StatusOverlay(model: model, camera: camera, printer: printer,
                                       photo: (model.incomingPreview == nil && model.screen == .last) ? model.shownPhoto : nil)
-                            .padding(.leading, 24)
+                            .padding(farEdge, 24)
                             .padding(.bottom, 24)
                     }
                 }
                 .overlay(alignment: .top) {
                     if !Kizai.v3 {
                         LowLevelBanner(model: model, printer: printer)
-                            .padding(.trailing, Kizai.railWidth)
+                            .padding(railEdge, Kizai.railWidth)
                     }
                 }
                 if Kizai.v3 {

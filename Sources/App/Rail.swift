@@ -63,6 +63,7 @@ struct RailItem: View {
 
 /// 右端のレール
 struct Rail: View {
+    @Environment(\.railLeft) private var railLeft
     @ObservedObject var model: AppModel
     @ObservedObject var camera: CameraService
     @ObservedObject var printer: PrintService
@@ -85,7 +86,7 @@ struct Rail: View {
         .frame(maxHeight: .infinity)
         .background(Kizai.bgBase.opacity(0.82))
         .background(Kizai.bgRail)
-        .overlay(alignment: .leading) { Rectangle().fill(Kizai.line).frame(width: 1) }
+        .overlay(alignment: railLeft ? .trailing : .leading) { Rectangle().fill(Kizai.line).frame(width: 1) }
     }
 
     @ViewBuilder
