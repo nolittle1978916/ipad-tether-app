@@ -16,7 +16,7 @@ private struct RailLeftKey: EnvironmentKey {
 
 /// ボタンの列を、iPad の画面側のカメラ(前のカメラ)がある辺に置くための、いまの向き(NOLI さん 2026-12-04)。
 /// iPad mini 7 の前のカメラは、縦に持ったときの上の短い辺にある。
-/// - 横向き・カメラが右: 列は右 / 横向き・カメラが左: 列は左
+/// - 横向き: カメラが左右どちらでも、列は右(NOLI さん 2026-12-04「横向きさかさまはそのままでいい」)
 /// - 縦向き(カメラが上): 列は上 / 上下さかさま(カメラが下): 列は下
 @MainActor
 final class CameraEdge: ObservableObject {
@@ -56,7 +56,7 @@ final class CameraEdge: ObservableObject {
         #endif
         switch orientation {
         case .landscapeLeft: return false   // ホーム側(下の辺)が左 → カメラは右
-        case .landscapeRight: return true   // カメラは左
+        case .landscapeRight: return false  // カメラは左。ただし横向きは、いつも右に置く(NOLI さん「横向きさかさまはそのままでいい」)
         case .portrait: return true          // 縦向きは時計回りに90度回して出すので、左の列が上に来る
         case .portraitUpsideDown: return false
         default: return false
