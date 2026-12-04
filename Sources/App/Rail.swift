@@ -45,8 +45,26 @@ struct RailItem: View {
     let action: () -> Void
     @Environment(\.isEnabled) private var isEnabled
 
+    @Environment(\.turned) private var turned
+
     var body: some View {
-        VStack(spacing: 4) {
+        if turned {
+            // 縦向き(回した画面)でも、見る人には横向きと同じ並び(丸の下に横書きの名前)に見えるよう、
+            // ボタンと名前をひとかたまりで反時計回りに90度もどす(NOLI さん 2026-12-04)
+            SwapSize {
+                item(spacing: 2)
+                    .environment(\.turned, false)
+                    .rotationEffect(.degrees(-90))
+            }
+            .frame(width: Kizai.railWidth)
+        } else {
+            item(spacing: 4)
+                .frame(width: Kizai.railWidth)
+        }
+    }
+
+    private func item(spacing: CGFloat) -> some View {
+        VStack(spacing: spacing) {
             Button(action: action) { TIcon(icon) }
                 .buttonStyle(RailButtonStyle(main: main, destructive: destructive))
                 .accessibilityLabel(title)
@@ -57,7 +75,7 @@ struct RailItem: View {
                 .lineLimit(1)
                 .fixedSize()
         }
-        .frame(width: Kizai.railWidth)
+        .fixedSize()
     }
 }
 
@@ -91,9 +109,12 @@ struct Rail: View {
     @ViewBuilder
     private var top: some View {
         if model.incomingPreview != nil && !model.isBusy {
-            VStack(spacing: 6) {
-                ProgressView().controlSize(.regular).tint(Kizai.amberText)
-                TText("受信中").font(.system(size: 10, weight: .semibold)).kerning(1.4).foregroundStyle(Kizai.railLabel)
+            RailUpright {
+                VStack(spacing: 6) {
+                    ProgressView().controlSize(.regular).tint(Kizai.amberText)
+                    TText("受信中").font(.system(size: 10, weight: .semibold)).kerning(1.4).foregroundStyle(Kizai.railLabel)
+                }
+                .fixedSize()
             }
             .frame(height: Kizai.mainButton + 18)
         } else if model.screen == .last, let p = model.shownPhoto {
@@ -168,5 +189,23 @@ struct StatusOverlay: View {
         if a == .veryLow || b == .veryLow { return Color(red: 0.95, green: 0.60, blue: 0.29) }
         if a == .low || b == .low { return Color(red: 0.95, green: 0.79, blue: 0.30) }
         return Color(red: 0xE9 / 255.0, green: 0xE7 / 255.0, blue: 0xE2 / 255.0)
+    }
+}
+
+/// 縦向き(回した画面)のとき、中身をひとかたまりで読める向きにもどす(横向きと同じ並びに見せる)
+struct RailUpright<Content: View>: View {
+    @ViewBuilder var content: () -> Content
+    @Environment(\.turned) private var turned
+
+    var body: some View {
+        if turned {
+            SwapSize {
+                content()
+                    .environment(\.turned, false)
+                    .rotationEffect(.degrees(-90))
+            }
+        } else {
+            content()
+        }
     }
 }

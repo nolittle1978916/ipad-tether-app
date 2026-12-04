@@ -67,7 +67,7 @@ enum UIShotFlag {
         case "confirm1":
             model.pendingPrint = Array(ids.suffix(1)); model.showConfirm = true
         case "confirm-tone":
-            model.toneBrightness = 1; model.toneSaturation = 1; model.toneContrast = -1
+            model.toneBrightness = 3; model.toneSaturation = 10; model.toneContrast = -10
             model.pendingPrint = Array(ids.suffix(1)); model.showConfirm = true
         case "confirm3":
             model.pendingPrint = Array(ids.suffix(3)); model.showConfirm = true

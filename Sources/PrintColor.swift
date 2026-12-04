@@ -122,23 +122,23 @@ extension PrintColor {
 
 // MARK: 明るさ・彩度の手直し(印刷の確認の窓で選ぶ。NOLI さん 2026-12-04「念のために彩度を少し上げる」「明るさを少し上下」)
 
-/// 印刷の明るさ・コントラスト・彩度の段階。どれも -2〜+2。0 は何も変えない
+/// 印刷の明るさ・コントラスト・彩度の段階。どれも -10〜+10(NOLI さん 2026-12-04「上下10段程度」)。0 は何も変えない
 /// (NOLI さん 2026-12-04「コントラストを上下させられるボタンも」)
 struct PrintTone: Equatable {
     var brightness = 0
     var saturation = 0
     var contrast = 0
 
-    static let range = -2...2
+    static let range = -10...10
 
     var isNeutral: Bool { brightness == 0 && saturation == 0 && contrast == 0 }
 
-    /// 明るさ: 中間の明るさを1段で約6%動かす曲線(白と黒の端は動かさない)
-    var gamma: Double { pow(0.85, Double(brightness)) }
-    /// 彩度: 1段で 12% 上げ下げ
-    var saturationFactor: Double { 1 + 0.12 * Double(saturation) }
-    /// コントラスト: 1段で 10%(中間の明るさを中心に、明暗の差を広げる・せばめる)
-    var contrastFactor: Double { 1 + 0.10 * Double(contrast) }
+    /// 明るさ: 中間の明るさを1段で約1.5%動かす曲線(白と黒の端は動かさない)。±10段で約±18%
+    var gamma: Double { pow(0.96, Double(brightness)) }
+    /// 彩度: 1段で 4% 上げ下げ(±10段で ±40%)
+    var saturationFactor: Double { 1 + 0.04 * Double(saturation) }
+    /// コントラスト: 1段で 3%(中間の明るさを中心に、明暗の差を広げる・せばめる。±10段で ±30%)
+    var contrastFactor: Double { 1 + 0.03 * Double(contrast) }
 
     var label: String {
         var parts: [String] = []

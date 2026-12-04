@@ -359,7 +359,7 @@ struct TonePreview: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .brightness(0.05 * Double(tone.brightness))
+            .brightness(0.012 * Double(tone.brightness))
             .contrast(tone.contrastFactor)
             .saturation(tone.saturationFactor)
     }
@@ -402,7 +402,7 @@ struct ToneAdjustBox: View {
             if open {
                 Divider().overlay(Kizai.line)
                 // 明るさ・コントラスト・彩度の順(NOLI さん指定)。横1列にして、見本の絵が隠れないようにする
-                HStack(alignment: .top, spacing: 18) {
+                HStack(alignment: .top, spacing: 12) {
                     ToneCell(title: "明るさ", value: $model.toneBrightness)
                     ToneCell(title: "コントラスト", value: $model.toneContrast)
                     ToneCell(title: "彩度", value: $model.toneSaturation)
@@ -434,7 +434,7 @@ private struct ToneCell: View {
                 Text(value == 0 ? "0" : (value > 0 ? "+\(value)" : "\(value)"))
                     .font(Kizai.gauge(20, weight: .bold))
                     .foregroundStyle(value == 0 ? Kizai.textPrimary : Kizai.amberText)
-                    .frame(width: 40)
+                    .frame(width: 52)
                 Button { value = min(PrintTone.range.upperBound, value + 1) } label: { Image(systemName: "plus") }
                     .buttonStyle(ToolButtonStyle(small: true))
                     .frame(width: 46)
