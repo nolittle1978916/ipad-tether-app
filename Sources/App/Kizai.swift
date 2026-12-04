@@ -12,7 +12,8 @@ enum Kizai {
         let a = ProcessInfo.processInfo.arguments
         if let i = a.firstIndex(of: "-plan"), i + 1 < a.count { return a[i + 1] }
         #endif
-        return UserDefaults.standard.string(forKey: "colorPlan") ?? "keiki"
+        // NOLI さん 2026-12-04「A案を採用」。設定の切りかえはなくした(案B・案Cは画面の写しの確認用に残すだけ)
+        return "keiki"
     }
     static var ginen: Bool { plan == "ginen" }
     /// 案C(仕様書 v3、2026-12-04 届いた案): 右に幅130の操作列。色も v3 の値

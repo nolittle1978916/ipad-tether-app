@@ -174,13 +174,6 @@ jobs:
                 xcrun simctl io "$UDID" screenshot "screens/upsidedown-$o-$s.png"
               done
             fi
-            # 案C(仕様書 v3)
-            for s in waiting off last arrival last-low last-empty browser crop confirm1 printing printfail settings; do
-              xcrun simctl terminate "$UDID" dev.ipadtether.practice 2>/dev/null || true
-              xcrun simctl launch "$UDID" dev.ipadtether.practice -uiShot "$s" -plan v3
-              sleep 6
-              xcrun simctl io "$UDID" screenshot "screens/v3-$o-$s.png"
-            done
           done
           # 明るい表示(ライトモード)の iPad でも読めるかを見る(横向きのまま)
           xcrun simctl ui "$UDID" appearance light
@@ -190,26 +183,7 @@ jobs:
             sleep 6
             xcrun simctl io "$UDID" screenshot "screens/landscape-light-$s.png"
           done
-          # 案B 銀塩(色だけ差しかえ)。明るい表示と暗い表示の両方
-          for s in waiting last last-low; do
-            xcrun simctl terminate "$UDID" dev.ipadtether.practice 2>/dev/null || true
-            xcrun simctl launch "$UDID" dev.ipadtether.practice -uiShot "$s" -plan v3
-            sleep 6
-            xcrun simctl io "$UDID" screenshot "screens/v3-light-$s.png"
-          done
-          for s in last confirm1 browser; do
-            xcrun simctl terminate "$UDID" dev.ipadtether.practice 2>/dev/null || true
-            xcrun simctl launch "$UDID" dev.ipadtether.practice -uiShot "$s" -plan ginen
-            sleep 6
-            xcrun simctl io "$UDID" screenshot "screens/ginen-light-$s.png"
-          done
           xcrun simctl ui "$UDID" appearance dark
-          for s in waiting last arrival confirm1 browser crop printing settings; do
-            xcrun simctl terminate "$UDID" dev.ipadtether.practice 2>/dev/null || true
-            xcrun simctl launch "$UDID" dev.ipadtether.practice -uiShot "$s" -plan ginen
-            sleep 6
-            xcrun simctl io "$UDID" screenshot "screens/ginen-dark-$s.png"
-          done
           ls -la screens
 
       - uses: actions/upload-artifact@v7

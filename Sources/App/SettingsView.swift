@@ -7,11 +7,8 @@ struct SettingsView: View {
     @ObservedObject var store: PhotoStore
     @Environment(\.dismiss) private var dismiss
     @State private var confirmDelete = false
-    @AppStorage("listOnlyOnChange") private var listOnlyOnChange = true
-    @AppStorage("freeAfterReceive") private var freeAfterReceive = true
     @AppStorage("cardRecordRawJpeg") private var cardRecordRawJpeg = false
     @AppStorage("previewThumb") private var previewThumb = true
-    @AppStorage("colorPlan") private var colorPlan = "keiki"
 
     private var version: String {
         let v = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
@@ -23,15 +20,6 @@ struct SettingsView: View {
         NavigationStack {
             ScrollViewReader { proxy in
             Form {
-                Section("見た目") {
-                    Picker("デザインの案", selection: $colorPlan) {
-                        Text("案A 計器(丸いボタン・黒と琥珀色)").tag("keiki")
-                        Text("案B 銀塩(案Aの色ちがい・霜色)").tag("ginen")
-                        Text("案C v3(四角いボタンの太い列)").tag("v3")
-                    }
-                    Text("案Aと案Bは、並び・大きさが同じで色だけがちがいます。案Cは、右の列が太く、フィルム・電池の数字や新着の知らせが列の中に出ます。この設定の窓を閉じると切りかわります。いつでも戻せます。")
-                        .font(.footnote).foregroundStyle(.secondary)
-                }
                 Section("印刷") {
                     Picker("色の補正", selection: $model.correctionRaw) {
                         Text("純正ふう").tag(PrintCorrection.official.rawValue)
@@ -68,23 +56,15 @@ struct SettingsView: View {
                     CopyButton("印刷の記録をコピー") { model.printer.copyLog() }
                     Text("カメラの電源スイッチを切ると、アプリが気づいて自分から会話を終えます(カメラの電源はすぐ落ちます)。20秒たつと、また自動でカメラを探します。")
                         .font(.footnote).foregroundStyle(.secondary)
-                    Toggle("写真の一覧は、カメラに変化があったときだけ読む(試し)", isOn: $listOnlyOnChange)
-                        .onChange(of: listOnlyOnChange) { _, v in camera.restartForSettings("写真の一覧の読み方: \(v ? "オン" : "オフ")") }
-                    Text("撮ったあとに電源を切ってもカメラが落ちない件の試しです。オンは 0.20.5 の新しいやり方、オフはこれまでのやり方(2秒ごとに読む)です。切りかえると、アプリが自分でカメラとつなぎ直します。")
-                        .font(.footnote).foregroundStyle(.secondary)
-                    Toggle("受け取ったら、カメラに「受け取り済み」を伝える", isOn: $freeAfterReceive)
-                        .onChange(of: freeAfterReceive) { _, v in camera.restartForSettings("受け取り済みを伝える: \(v ? "オン" : "オフ")") }
-                    Text(freeAfterReceive ? "オン(おすすめ):写真を受け取るたびにカメラに伝えるので、撮ったあとでもカメラの電源スイッチで電源が落ちます。「SDカードにも記録」をオンにしているときに、カードの写真が消えないかは、まだ確かめ中です。切りかえると、アプリが自分でカメラとつなぎ直します。" : "オフ:撮ったあとにカメラの電源スイッチを切っても、カメラの電源が落ちなくなります(カメラが「渡す待ち」の写真を持ったままになるため)。ふだんはオンにしてください。切りかえると、アプリが自分でカメラとつなぎ直します。")
-                        .font(.footnote).foregroundStyle(freeAfterReceive ? Color.secondary : Color.orange)
                     Toggle("写真が届く前に、小さな見本の絵を先に出す", isOn: $previewThumb)
                         .onChange(of: previewThumb) { _, v in camera.restartForSettings("見本の絵を先に出す: \(v ? "オン" : "オフ")") }
                     Text("オン:撮ったあと、カメラが持っている小さな絵を先に出し、大きい写真が届いたら差しかえます。粗く見えるときはオフにしてください。")
                         .font(.footnote).foregroundStyle(.secondary)
-                    Toggle("SDカードにも RAW+JPEG を記録させる(試し)", isOn: $cardRecordRawJpeg)
+                    Toggle("SDカードにも RAW+JPEG を記録させる", isOn: $cardRecordRawJpeg)
                         .id("cardRecord")
                         .onChange(of: cardRecordRawJpeg) { _, v in camera.restartForSettings("SDカードにも RAW+JPEG: \(v ? "オン" : "オフ")") }
-                    Text(cardRecordRawJpeg ? "オン:つなぐたびに、カメラに「SDカードにも RAW+JPEG を記録して」と頼みます。うまくいくかは、まだ確かめていません。消えてもいい試し撮りで、カードに残るかを確かめてください。切りかえると、アプリが自分でカメラとつなぎ直します。" : "オフ:カメラの設定のまま触りません(前にオンにしてカメラの設定が変わっていれば、カードへの記録は続きます)。切りかえると、アプリが自分でカメラとつなぎ直します。")
-                        .font(.footnote).foregroundStyle(cardRecordRawJpeg ? Color.orange : Color.secondary)
+                    Text(cardRecordRawJpeg ? "オン:つなぐたびに、カメラに「SDカードにも RAW+JPEG を記録して」と頼みます(12/4に、カードに JPEG と RAW の両方が残ることを確認済み)。切りかえると、アプリが自分でカメラとつなぎ直します。" : "オフ:カメラの設定のまま触りません(前にオンにしてカメラの設定が変わっていれば、カードへの記録は続きます)。切りかえると、アプリが自分でカメラとつなぎ直します。")
+                        .font(.footnote).foregroundStyle(.secondary)
                 }
 
                 Section("点検") {

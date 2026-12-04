@@ -98,10 +98,10 @@ final class CameraService: ObservableObject, @unchecked Sendable {
         // テスト11で確かめた電源オフの合図(0xD212 の「使用中」)を見るため、0xD212 も読む
         opts.readFujiChanges = true
         opts.powerOffOnBusy = true
-        opts.listOnlyOnChange = UserDefaults.standard.object(forKey: "listOnlyOnChange") as? Bool ?? true
-        note(opts.listOnlyOnChange ? "【試し】写真の一覧は、カメラの変化があったときだけ読みます" : "写真の一覧は、2秒ごとに読みます(これまでどおり)")
-        opts.freeAfterReceive = UserDefaults.standard.object(forKey: "freeAfterReceive") as? Bool ?? true
-        note(opts.freeAfterReceive ? "写真を受け取ったら、カメラに「受け取り済み」を伝えます" : "写真を受け取っても、カメラに「受け取り済み」は伝えません(設定でオフ。撮ったあとは電源スイッチで落ちません)")
+        // 0.21.3(38): 試しの切りかえ2つは設定からなくし、いつもオン(NOLI さん「運用上不要な設定項目は消していい」)
+        opts.listOnlyOnChange = true
+        opts.freeAfterReceive = true
+        note("写真の一覧はカメラの変化があったときだけ読み、受け取ったらカメラに「受け取り済み」を伝えます")
         opts.cardRecord = (UserDefaults.standard.object(forKey: "cardRecordRawJpeg") as? Bool ?? false) ? 1 : 0
         note(opts.cardRecord == 1 ? "【試し】つないだら、カメラに「SDカードにも RAW+JPEG を記録」を頼みます" : "SDカードへの記録の設定は、カメラのまま触りません(読んで記録に書くだけ)")
         // 0.21.2(31): 撮ってから表示までを早くする。カメラの様子を見に行く間隔を 2 秒→0.5 秒に
