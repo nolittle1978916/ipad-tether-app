@@ -91,6 +91,9 @@ struct Rail: View {
         VStack(spacing: 12) {
             top
             Spacer(minLength: 12)
+            // 0.21.3(45) NOLI さん「撮影時やプレビューでも電池の残りとあと何枚印刷できるかを出して」
+            RailLinkGauges(printer: printer)
+            Spacer().frame(height: 16)
             RailItem(title: "設定", icon: "gearshape") { model.showSettings = true }
             Spacer().frame(height: 32)   // 切断は、ほかのボタンから離す
             if camera.isOn {
@@ -177,6 +180,7 @@ struct StatusOverlay: View {
     }
 
     private var linkText: String {
+        if !printer.infoError.isEmpty { return "Link+ 見つからない" }
         guard printer.filmLeft != nil || printer.batteryPercent != nil else { return "Link+ —" }
         let f = printer.filmLeft.map { $0 <= 0 ? "フィルムなし" : "フィルム\($0)枚" } ?? "フィルム?"
         let b = printer.batteryPercent.map { "\($0)%" } ?? "?"
@@ -207,5 +211,79 @@ struct RailUpright<Content: View>: View {
         } else {
             content()
         }
+    }
+}
+
+
+/// 列の中の Link+ の様子(フィルムの残り枚数と電池)。色は 白→黄→オレンジ→赤(12/1 の決定)。押すと読み直す
+struct RailLinkGauges: View {
+    @ObservedObject var printer: PrintService
+
+    var body: some View {
+        Button { printer.refreshInfo() } label: {
+            VStack(spacing: 8) {
+                RailUpright {
+                    VStack(spacing: 1) {
+                        Text("Link+").font(.system(size: 10, weight: .bold)).foregroundStyle(Kizai.railLabel)
+                        if printer.isReadingInfo && printer.infoDate == nil {
+                            ProgressView().controlSize(.small).tint(Kizai.railLabel).frame(height: 24)
+                        } else {
+                            Text(filmText).font(Kizai.gauge(22, weight: .bold)).foregroundStyle(color(film))
+                                .minimumScaleFactor(0.6).lineLimit(1)
+                        }
+                        Text(off ? "見つからない" : "のこり").minimumScaleFactor(0.7).lineLimit(1).font(.system(size: 10, weight: .semibold)).foregroundStyle(Kizai.railLabel)
+                    }
+                    .frame(width: 60, height: 56)
+                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(film == .critical ? Color.red : Color.clear))
+                }
+                RailUpright {
+                    VStack(spacing: 2) {
+                        Image(systemName: off ? "powersleep" : (printer.charging ? "bolt.fill" : batteryIcon))
+                            .font(.system(size: 16, weight: .semibold))
+                        Text(off ? "—" : (printer.batteryPercent.map { "\($0)%" } ?? "—"))
+                            .font(Kizai.gauge(15, weight: .bold)).lineLimit(1).minimumScaleFactor(0.7)
+                        Text(printer.charging && !off ? "充電中" : "電池").font(.system(size: 10, weight: .semibold)).foregroundStyle(Kizai.railLabel)
+                    }
+                    .foregroundStyle(printer.charging && !off ? Color.green : color(battery))
+                    .frame(width: 60, height: 56)
+                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(battery == .critical ? Color.red : Color.clear))
+                }
+            }
+        }
+        .buttonStyle(.plain)
+        .disabled(printer.isRunning)
+        .frame(width: Kizai.railWidth)
+        .accessibilityLabel("Link+ のフィルムの残りと電池。押すと読み直します")
+    }
+
+    private var film: LevelStage { off ? .unknown : PrinterLevels.film(printer.filmLeft) }
+    private var battery: LevelStage { off ? .unknown : PrinterLevels.battery(printer.batteryPercent, charging: printer.charging) }
+
+    /// 最後に読みに行って見つからなかった(電源が切れている、など)。前の数字は古いので出さない
+    private var off: Bool { !printer.infoError.isEmpty }
+
+    private var filmText: String {
+        guard !off, let n = printer.filmLeft else { return "—" }
+        return "\(max(n, 0))枚"
+    }
+
+    /// 白(ふつう)→黄→オレンジ→赤。赤のときは赤い地に白い字
+    private func color(_ st: LevelStage) -> Color {
+        switch st {
+        case .unknown: return Kizai.railLabel
+        case .normal: return Kizai.textPrimary
+        case .low: return Color(red: 0.95, green: 0.79, blue: 0.30)
+        case .veryLow: return Color(red: 0.95, green: 0.60, blue: 0.29)
+        case .critical: return .white
+        }
+    }
+
+    private var batteryIcon: String {
+        guard let p = printer.batteryPercent else { return "battery.0percent" }
+        if p >= 88 { return "battery.100percent" }
+        if p >= 63 { return "battery.75percent" }
+        if p >= 38 { return "battery.50percent" }
+        if p >= 13 { return "battery.25percent" }
+        return "battery.0percent"
     }
 }

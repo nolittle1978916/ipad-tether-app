@@ -85,6 +85,20 @@ final class AppModel: ObservableObject {
         camera.start()
         // アプリを開いたら、Link+ のフィルム残りと電池を1回読む(少し待ってから)
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in self?.printer.refreshInfo() }
+        startLinkWatch()
+    }
+
+    /// 0.21.3(45) NOLI さん「指定した画面で Link+ の電源が入っていれば表示させておける」:
+    /// 撮影待ち・写真の画面にいる間は、1分ごとにフィルム残りと電池を読み直す(読めなければ「見つからない」と出す)。
+    /// 印刷・確認・切り抜き・一覧・設定の最中は読まない。印刷と同じ順番待ちの列で動くので、印刷とぶつからない
+    private var linkWatch: Timer?
+    func startLinkWatch() {
+        guard linkWatch == nil else { return }
+        linkWatch = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
+            guard let self = self else { return }
+            guard UIApplication.shared.applicationState == .active, !self.isBusy else { return }
+            self.printer.refreshInfo(timeout: 10)
+        }
     }
 
     /// フィルムが 0 枚と分かっているとき(印刷ボタンを押せなくする)

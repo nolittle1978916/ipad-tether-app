@@ -87,7 +87,7 @@ final class PrintService: ObservableObject, @unchecked Sendable {
     }
 
     /// フィルム残りと電池だけを読む(フィルムは使わない)。印刷中・読んでいる最中は何もしない
-    func refreshInfo() {
+    func refreshInfo(timeout: TimeInterval = 20) {
         guard !isRunning, !isReadingInfo else { return }
         isReadingInfo = true
         infoError = ""
@@ -97,7 +97,7 @@ final class PrintService: ObservableObject, @unchecked Sendable {
             let ble = LinkPlusBLE()
             ble.onLog = { [weak self] line in self?.add(line) }
             do {
-                try ble.connect(timeout: 20)
+                try ble.connect(timeout: timeout)
                 let client = LinkPlusClient(transport: ble) { [weak self] line in self?.add(line) }
                 let r = try client.run(.infoOnly)
                 ble.disconnect()
