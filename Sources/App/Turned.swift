@@ -58,7 +58,7 @@ final class CameraEdge: ObservableObject {
         case .landscapeLeft: return false   // ホーム側(下の辺)が左 → カメラは右
         case .landscapeRight: return false  // カメラは左。ただし横向きは、いつも右に置く(NOLI さん「横向きさかさまはそのままでいい」)
         case .portrait: return true          // 縦向きは時計回りに90度回して出すので、左の列が上に来る
-        case .portraitUpsideDown: return false
+        case .portraitUpsideDown: return true   // 12/5 NOLI さん「縦もさかさまの縦も上に」
         default: return false
         }
     }

@@ -169,7 +169,7 @@ jobs:
             if [ "$o" = portrait ]; then
               for s in waiting last last-low arrival; do
                 xcrun simctl terminate "$UDID" dev.ipadtether.practice 2>/dev/null || true
-                xcrun simctl launch "$UDID" dev.ipadtether.practice -uiShot "$s" -camSide bottom
+                xcrun simctl launch "$UDID" dev.ipadtether.practice -uiShot "$s" -camSide top
                 sleep 6
                 xcrun simctl io "$UDID" screenshot "screens/upsidedown-$o-$s.png"
               done
