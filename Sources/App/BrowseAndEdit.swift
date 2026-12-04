@@ -275,10 +275,15 @@ struct ConfirmPrintView: View {
     let ids: [String]
 
     private var photos: [StoredPhoto] { ids.compactMap { model.store.photo(id: $0) } }
+    /// 0.21.3(45) NOLI さん「切り抜きは印刷を一度押した後に出して」: 切り抜きはこの画面から開く
+    @State private var cropPhoto: StoredPhoto?
+    /// 切り抜きを決めたら、点線をすぐ描き直すため
+    @State private var storeTick = 0
 
     // 0.21.3(43) NOLI さん「案1 写真を大きく・右に操作」: 画面いっぱいに写真、右の帯(縦向きでは下)に枚数・色の手直し・ボタン
     var body: some View {
         GeometryReader { g in
+            let _ = storeTick
             let wide = g.size.width >= g.size.height
             Group {
                 if wide {
@@ -298,6 +303,12 @@ struct ConfirmPrintView: View {
         }
         .background(Kizai.bgBase.ignoresSafeArea())
         .statusBarHidden(true)
+        .onReceive(model.store.$photos) { _ in storeTick &+= 1 }
+        .sheet(item: $cropPhoto) { p in
+            CropView(photo: p)
+                .environmentObject(model)
+                .largeSheet()
+        }
     }
 
     // MARK: 写真(できるだけ大きく)
@@ -318,7 +329,12 @@ struct ConfirmPrintView: View {
                                 PhotoImage(photo: p, url: model.store.url(for: p), maxPixel: 1200)
                                     .aspectRatio(CGFloat(max(p.width, 1)) / CGFloat(max(p.height, 1)), contentMode: .fit)
                                     .modifier(TonePreview(tone: model.tone))
-                                Text("\(i + 1) 枚目").font(.headline).foregroundStyle(.white)
+                                HStack(spacing: 12) {
+                                    Text("\(i + 1) 枚目").font(.headline).foregroundStyle(.white)
+                                    Button { cropPhoto = p } label: { Label("切り抜き", systemImage: "crop") }
+                                        .buttonStyle(ToolButtonStyle(small: true))
+                                        .frame(width: 140)
+                                }
                             }
                         }
                     }
@@ -410,8 +426,15 @@ struct ConfirmPrintView: View {
 
     private var actions: some View {
         VStack(spacing: 10) {
-            Button { dismiss() } label: { Label("やめる", systemImage: "xmark") }
-                .buttonStyle(ToolButtonStyle())
+            // 写真の大きさは変えない(NOLI さん)ので、切り抜きは「やめる」と横に並べて帯の中に置く
+            HStack(spacing: 10) {
+                Button { dismiss() } label: { Label("やめる", systemImage: "xmark") }
+                    .buttonStyle(ToolButtonStyle())
+                if photos.count == 1, let p = photos.first {
+                    Button { cropPhoto = p } label: { Label("切り抜き", systemImage: "crop") }
+                        .buttonStyle(ToolButtonStyle())
+                }
+            }
             ConfirmPrintButton(model: model, printer: model.printer)
         }
     }

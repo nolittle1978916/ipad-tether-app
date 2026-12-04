@@ -121,7 +121,7 @@ struct Rail: View {
             let noFilm = printer.filmLeft == 0
             RailItem(title: noFilm ? "なし" : (model.simpleMode ? "簡易" : "印刷"), icon: "printer.fill", main: true) { model.requestPrint([p.id]) }
                 .disabled(noFilm || printer.isRunning)
-            RailItem(title: "切抜", icon: "crop") { model.cropTarget = p }
+            // 切り抜きは印刷の確認画面へ移した(0.21.3(45) NOLI さん「印刷を一度押した後に出して」)
             RailItem(title: "一覧", icon: "square.grid.2x2") { model.showBrowser = true }
             RailItem(title: "待機", icon: "camera") { model.backToWaiting() }
         } else {
