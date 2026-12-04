@@ -273,79 +273,174 @@ struct ConfirmPrintView: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
     let ids: [String]
-    /// 色の手直しを開いているか(開いたら、見本の絵が見える所まで送る)
-    @State private var toneOpen = false
 
     private var photos: [StoredPhoto] { ids.compactMap { model.store.photo(id: $0) } }
 
-    // 窓に入りきらないと、見出しが上の題名に重なり、下のボタンが切れる(0.20.3 の実機で起きた)。
-    // そのため、中身は上下にスクロールできるようにし、ボタンは窓の下にいつも見えるように固定する。
+    // 0.21.3(43) NOLI さん「案1 写真を大きく・右に操作」: 画面いっぱいに写真、右の帯(縦向きでは下)に枚数・色の手直し・ボタン
     var body: some View {
-        NavigationStack {
-            ScrollViewReader { proxy in
-            ScrollView {
-                VStack(spacing: 16) {
-                    NewPhotoBanner()
-                    // 仕様書 v2.1 画面7: 使う枚数は等幅の大きな数字で
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Text("フィルムを").font(.title3.weight(.semibold))
-                        Text("\(photos.count)").font(Kizai.gauge(28, weight: .bold)).foregroundStyle(Kizai.amberText)
-                        Text("枚使います").font(.title3.weight(.semibold))
+        GeometryReader { g in
+            let wide = g.size.width >= g.size.height
+            Group {
+                if wide {
+                    HStack(spacing: 0) {
+                        photoArea
+                        Rectangle().fill(Kizai.line).frame(width: 1)
+                        panel.frame(width: 300)
                     }
-                    Text("印刷される範囲は点線の内側です。端の約2%は切れて印刷されます。(\(model.printMode.label))")
-                        .font(.subheadline)
-                        .foregroundStyle(Kizai.textSecondary)
-                        .multilineTextAlignment(.center)
-                    ConfirmLevelsView(printer: model.printer, count: photos.count)
-                    if photos.count == 1, let p = photos.first {
-                        PhotoImage(photo: p, url: model.store.url(for: p), maxPixel: 1000)
-                            .aspectRatio(CGFloat(max(p.width, 1)) / CGFloat(max(p.height, 1)), contentMode: .fit)
-                            .frame(maxWidth: 520, maxHeight: toneOpen ? 260 : 320)
-                            .modifier(TonePreview(tone: model.tone))
-                            .id("preview")
-                    } else {
-                        // 何枚でも全部が見えるように、入りきらない分は次の行に並べる(0.20.5 の画面の写しで、3枚目が右に切れていた)
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 200, maximum: 260), spacing: 16)], spacing: 16) {
-                            ForEach(Array(photos.enumerated()), id: \.element.id) { i, p in
-                                VStack(spacing: 6) {
-                                    PhotoImage(photo: p, url: model.store.url(for: p), maxPixel: 800)
-                                        .frame(height: 170)
-                                        .modifier(TonePreview(tone: model.tone))
-                                    Text("\(i + 1) 枚目").font(.headline)
-                                }
+                } else {
+                    VStack(spacing: 0) {
+                        photoArea
+                        Rectangle().fill(Kizai.line).frame(height: 1)
+                        panel.frame(height: min(560, g.size.height * 0.48))
+                    }
+                }
+            }
+        }
+        .background(Kizai.bgBase.ignoresSafeArea())
+        .statusBarHidden(true)
+    }
+
+    // MARK: 写真(できるだけ大きく)
+
+    private var photoArea: some View {
+        ZStack(alignment: .top) {
+            Color.black
+            if photos.count == 1, let p = photos.first {
+                PhotoImage(photo: p, url: model.store.url(for: p), maxPixel: 2400)
+                    .modifier(TonePreview(tone: model.tone))
+                    .padding(12)
+            } else {
+                // 何枚でも全部が見えるように、入りきらない分は下に並べる
+                ScrollView {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 300), spacing: 12)], spacing: 12) {
+                        ForEach(Array(photos.enumerated()), id: \.element.id) { i, p in
+                            VStack(spacing: 6) {
+                                PhotoImage(photo: p, url: model.store.url(for: p), maxPixel: 1200)
+                                    .aspectRatio(CGFloat(max(p.width, 1)) / CGFloat(max(p.height, 1)), contentMode: .fit)
+                                    .modifier(TonePreview(tone: model.tone))
+                                Text("\(i + 1) 枚目").font(.headline).foregroundStyle(.white)
                             }
                         }
                     }
+                    .padding(12)
                 }
-                .padding(.horizontal, 20)
-                .padding(.vertical, 16)
-                .frame(maxWidth: .infinity)
             }
-            .onChange(of: toneOpen) { _, open in
-                if open {
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-                        withAnimation(.easeOut(duration: 0.25)) { proxy.scrollTo("preview", anchor: .bottom) }
+            NewPhotoBanner()
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .clipped()
+    }
+
+    // MARK: 右の帯
+
+    private var panel: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    Text("印刷の確認").font(.headline).foregroundStyle(Kizai.textSecondary)
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text("フィルムを").font(.title3.weight(.semibold))
+                        Text("\(photos.count)").font(Kizai.gauge(30, weight: .bold)).foregroundStyle(Kizai.amberText)
+                        Text("枚使います").font(.title3.weight(.semibold))
                     }
-                }
-            }
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                // 色の手直しは、ボタンのすぐ上にいつも見えるように置く(ふだんは閉じた1行。開くと見本の絵の上の場所が狭くなる)
-                VStack(spacing: 12) {
-                    ToneAdjustBox(model: model, open: $toneOpen)
-                    HStack(spacing: 14) {
-                        Button { dismiss() } label: { Label("やめる", systemImage: "xmark") }
-                            .buttonStyle(ToolButtonStyle())
-                        ConfirmPrintButton(model: model, printer: model.printer)
+                    CompactLevels(printer: model.printer, count: photos.count)
+                    Text("点線の内側が印刷されます。端の約2%は切れます。")
+                        .font(.footnote).foregroundStyle(Kizai.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Divider().overlay(Kizai.line)
+                    HStack {
+                        Text("色の手直し").font(.headline)
+                        Spacer()
+                        Button("元に戻す") {
+                            model.toneBrightness = 0; model.toneContrast = 0; model.toneSaturation = 0
+                        }
+                        .buttonStyle(ToolButtonStyle(small: true))
+                        .frame(width: 104)
+                        .disabled(model.tone.isNeutral)
                     }
+                    // 明るさ・コントラスト・彩度の順(NOLI さん指定)
+                    ToneStepRow(title: "明るさ", value: $model.toneBrightness)
+                    ToneStepRow(title: "コントラスト", value: $model.toneContrast)
+                    ToneStepRow(title: "彩度", value: $model.toneSaturation)
+                    Text("この印刷だけに使い、印刷が始まると 0 にもどります。写真の色は目安です。")
+                        .font(.caption).foregroundStyle(Kizai.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                .frame(maxWidth: 560)
-                .padding(.horizontal, 20)
-                .padding(.vertical, 12)
-                .frame(maxWidth: .infinity)
-                .background(.bar)
+                .padding(20)
             }
-            .navigationTitle("印刷の確認")
-            .navigationBarTitleDisplayMode(.inline)
+            VStack(spacing: 10) {
+                Button { dismiss() } label: { Label("やめる", systemImage: "xmark") }
+                    .buttonStyle(ToolButtonStyle())
+                ConfirmPrintButton(model: model, printer: model.printer)
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 14)
+        }
+        .foregroundStyle(Kizai.textPrimary)
+        .background(Kizai.bgPanel)
+    }
+}
+
+/// 右の帯に出す、フィルム残りと電池(Link+ の様子が変わったら出し直す)
+private struct CompactLevels: View {
+    @ObservedObject var printer: PrintService
+    let count: Int
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if printer.isReadingInfo {
+                Label("フィルム残りを読んでいます", systemImage: "hourglass").font(.subheadline)
+            } else if let left = printer.filmLeft {
+                Text("残り \(left) 枚 → 印刷後 \(max(left - count, 0)) 枚")
+                    .font(Kizai.gauge(17, weight: .semibold))
+                    .foregroundStyle(PrinterLevels.film(left) == .critical ? Color.red : Kizai.textPrimary)
+                if let b = printer.batteryPercent {
+                    Text("電池 \(b)%\(printer.charging ? "・充電中" : "")").font(.subheadline).foregroundStyle(Kizai.textSecondary)
+                }
+                if left < count {
+                    Label(left <= 0 ? "フィルムがありません。交換してから印刷してください"
+                          : "フィルムが \(count - left) 枚足りません。\(left) 枚まで印刷して止まります",
+                          systemImage: "exclamationmark.triangle.fill")
+                        .font(.subheadline.weight(.semibold)).foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            } else {
+                Text("フィルムの残りは、まだ読めていません(印刷を始めると読みます)")
+                    .font(.subheadline).foregroundStyle(Kizai.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if PrinterLevels.battery(printer.batteryPercent, charging: printer.charging) == .critical {
+                Label("電池が少ないので、途中で止まるかもしれません", systemImage: "battery.25percent")
+                    .font(.subheadline).foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+}
+
+/// 色の手直しの1行(名前、−、値、+)
+private struct ToneStepRow: View {
+    let title: String
+    @Binding var value: Int
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(Kizai.textSecondary)
+            HStack(spacing: 8) {
+                Button { value = max(PrintTone.range.lowerBound, value - 1) } label: { Image(systemName: "minus") }
+                    .buttonStyle(ToolButtonStyle(small: true))
+                    .frame(width: 64)
+                    .disabled(value <= PrintTone.range.lowerBound)
+                    .accessibilityLabel("\(title)を下げる")
+                Text(value == 0 ? "0" : (value > 0 ? "+\(value)" : "\(value)"))
+                    .font(Kizai.gauge(22, weight: .bold))
+                    .foregroundStyle(value == 0 ? Kizai.textPrimary : Kizai.amberText)
+                    .frame(maxWidth: .infinity)
+                Button { value = min(PrintTone.range.upperBound, value + 1) } label: { Image(systemName: "plus") }
+                    .buttonStyle(ToolButtonStyle(small: true))
+                    .frame(width: 64)
+                    .disabled(value >= PrintTone.range.upperBound)
+                    .accessibilityLabel("\(title)を上げる")
             }
         }
     }
@@ -362,85 +457,5 @@ struct TonePreview: ViewModifier {
             .brightness(0.012 * Double(tone.brightness))
             .contrast(tone.contrastFactor)
             .saturation(tone.saturationFactor)
-    }
-}
-
-struct ToneAdjustBox: View {
-    @ObservedObject var model: AppModel
-    @Binding var open: Bool
-
-    var body: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 10) {
-                Button { withAnimation(.easeOut(duration: 0.2)) { open.toggle() } } label: {
-                    HStack(spacing: 10) {
-                        Image(systemName: "slider.horizontal.3")
-                        Text("色の手直し").font(.headline)
-                        if !model.tone.isNeutral {
-                            Text(model.tone.label).font(.subheadline.weight(.semibold)).foregroundStyle(Kizai.amberText)
-                                .lineLimit(1).minimumScaleFactor(0.8)
-                        } else {
-                            Text("なし").font(.subheadline).foregroundStyle(Kizai.textSecondary)
-                        }
-                        Spacer(minLength: 4)
-                        Image(systemName: open ? "chevron.down" : "chevron.up").foregroundStyle(Kizai.textSecondary)
-                    }
-                    .frame(minHeight: 48)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                if open {
-                    Button("元に戻す") {
-                        model.toneBrightness = 0; model.toneContrast = 0; model.toneSaturation = 0
-                    }
-                    .buttonStyle(ToolButtonStyle(small: true))
-                    .frame(width: 104)
-                    .disabled(model.tone.isNeutral)
-                }
-            }
-            .padding(.horizontal, 16)
-            if open {
-                Divider().overlay(Kizai.line)
-                // 明るさ・コントラスト・彩度の順(NOLI さん指定)。横1列にして、見本の絵が隠れないようにする
-                HStack(alignment: .top, spacing: 12) {
-                    ToneCell(title: "明るさ", value: $model.toneBrightness)
-                    ToneCell(title: "コントラスト", value: $model.toneContrast)
-                    ToneCell(title: "彩度", value: $model.toneSaturation)
-                }
-                .padding(.top, 10)
-                Text("この印刷だけに使い、印刷が始まると 0 にもどります。見本の絵の色は目安です。")
-                    .font(.caption).foregroundStyle(Kizai.textSecondary)
-                    .padding(.top, 6).padding(.bottom, 10).padding(.horizontal, 12)
-            }
-        }
-        .glass(12)
-        .onAppear { if !model.tone.isNeutral { open = true } }
-    }
-}
-
-private struct ToneCell: View {
-    let title: String
-    @Binding var value: Int
-
-    var body: some View {
-        VStack(spacing: 4) {
-            Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(Kizai.textSecondary)
-            HStack(spacing: 6) {
-                Button { value = max(PrintTone.range.lowerBound, value - 1) } label: { Image(systemName: "minus") }
-                    .buttonStyle(ToolButtonStyle(small: true))
-                    .frame(width: 46)
-                    .disabled(value <= PrintTone.range.lowerBound)
-                    .accessibilityLabel("\(title)を下げる")
-                Text(value == 0 ? "0" : (value > 0 ? "+\(value)" : "\(value)"))
-                    .font(Kizai.gauge(20, weight: .bold))
-                    .foregroundStyle(value == 0 ? Kizai.textPrimary : Kizai.amberText)
-                    .frame(width: 52)
-                Button { value = min(PrintTone.range.upperBound, value + 1) } label: { Image(systemName: "plus") }
-                    .buttonStyle(ToolButtonStyle(small: true))
-                    .frame(width: 46)
-                    .disabled(value >= PrintTone.range.upperBound)
-                    .accessibilityLabel("\(title)を上げる")
-            }
-        }
     }
 }

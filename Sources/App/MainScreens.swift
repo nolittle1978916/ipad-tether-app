@@ -137,11 +137,11 @@ struct RootContent: View {
                 .largeSheet()
                 .environment(\.turned, false)   // 窓は iPad の向きのまま出るので、文字は回さない
         }
-        .sheet(isPresented: $model.showConfirm) {
+        // 0.21.3(43): 印刷の確認は画面いっぱい(写真をできるだけ大きく。NOLI さん「案1」)
+        .fullScreenCover(isPresented: $model.showConfirm) {
             ConfirmPrintView(ids: model.pendingPrint)
                 .environmentObject(model)
-                .largeSheet()
-                .environment(\.turned, false)   // 窓は iPad の向きのまま出るので、文字は回さない
+                .environment(\.turned, false)   // iPad の向きのまま出るので、文字は回さない
         }
         .sheet(isPresented: $model.showSettings) {
             SettingsView(model: model, camera: camera, store: store)
