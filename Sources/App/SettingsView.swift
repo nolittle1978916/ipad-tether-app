@@ -20,18 +20,6 @@ struct SettingsView: View {
         NavigationStack {
             ScrollViewReader { proxy in
             Form {
-                Section("印刷") {
-                    Picker("色の補正", selection: $model.correctionRaw) {
-                        Text("純正ふう").tag(PrintCorrection.official.rawValue)
-                        Text("補正なし").tag(PrintCorrection.none.rawValue)
-                    }
-                    Text("「純正ふう」は、公式アプリが印刷する画像の色の変え方を測って真似たものです(ふだんはこちら)。「補正なし」は、写真の色をそのまま送ります。純正の印刷より、暗く青紫っぽく出ます。")
-                        .font(.footnote).foregroundStyle(.secondary)
-                    Toggle("シンプルで印刷する(確認用)", isOn: $model.simpleMode)
-                    Text("ふだんは Design Print で印刷します。オンにすると、画質の低いシンプルで印刷します(調べるときだけ使います)。")
-                        .font(.footnote).foregroundStyle(.secondary)
-                }
-
                 Section("写真の保存") {
                     Toggle("写真アプリにも保存する", isOn: $model.saveToLibrary)
                     if !model.libraryNote.isEmpty {

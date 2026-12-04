@@ -41,13 +41,11 @@ final class AppModel: ObservableObject {
     @Published var saveToLibrary = UserDefaults.standard.object(forKey: "saveToLibrary") as? Bool ?? true {
         didSet { UserDefaults.standard.set(saveToLibrary, forKey: "saveToLibrary") }
     }
-    @Published var simpleMode = UserDefaults.standard.bool(forKey: "simpleMode") {
-        didSet { UserDefaults.standard.set(simpleMode, forKey: "simpleMode") }
-    }
+    /// シンプルで印刷(調べもの用)。0.21.3(41) で設定からなくした(NOLI さん 2026-12-04「2つとも消す」)。いつも Design Print
+    let simpleMode = false
     /// 色の補正。保存の名前を変えた(前の版の「弱・中・強」の保存値を、そのまま読まないため)。まだ選んでいなければ「純正ふう」
-    @Published var correctionRaw = UserDefaults.standard.object(forKey: "correctionV2") as? Int ?? PrintCorrection.official.rawValue {
-        didSet { UserDefaults.standard.set(correctionRaw, forKey: "correctionV2") }
-    }
+    /// 0.21.3(41) で「補正なし」を設定からなくした(NOLI さん 2026-12-04)。いつも「純正ふう」
+    let correctionRaw = PrintCorrection.official.rawValue
 
     /// 印刷の明るさ・彩度・コントラスト(どれも -2〜+2)。印刷の確認の窓で、その回だけ少し直すためのもの。
     /// 直したまま忘れて次の印刷まで変わらないよう、印刷を始めたら 0 にもどす(NOLI さん 2026-12-04「実際に印刷するときはちょっと修正することがあるかも」)
