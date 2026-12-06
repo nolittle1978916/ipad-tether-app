@@ -66,7 +66,7 @@ enum UIShotFlag {
                 UIColor(red: 0.8, green: 0.25, blue: 0.28, alpha: 1).setFill(); ctx.fill(CGRect(x: 450, y: 300, width: 130, height: 330))
                 UIColor(red: 0.9, green: 0.75, blue: 0.62, alpha: 1).setFill(); ctx.cgContext.fillEllipse(in: CGRect(x: 470, y: 200, width: 90, height: 100))
             }
-            if let cg = im.cgImage { model.camera.debugSetLive(cg) }
+            if let cg = im.cgImage { model.camera.debugSetLive(cg.cropping(to: CGRect(x: 0, y: 43, width: 1024, height: 682)) ?? cg) }
         case "last-portrait-photo":
             if ids.count >= 2 { model.show(ids[ids.count - 2]) }
         case "browser":

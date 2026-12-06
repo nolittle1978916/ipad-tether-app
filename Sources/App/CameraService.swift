@@ -85,6 +85,11 @@ final class CameraService: ObservableObject, @unchecked Sendable {
             if let src = CGImageSourceCreateWithData(data as CFData, nil) {
                 img = CGImageSourceCreateImageAtIndex(src, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary)
             }
+            // X-H2 の 1024×768 は、上下に黒い帯があり、絵は真ん中の 3:2(約 1024×680)。帯を切って、絵を大きく出す(PC での解析)
+            if let full = img, full.width * 3 == full.height * 4 {
+                let h = full.width * 2 / 3
+                img = full.cropping(to: CGRect(x: 0, y: (full.height - h) / 2, width: full.width, height: h)) ?? full
+            }
             DispatchQueue.main.async {
                 self.liveLock.lock(); self.liveBusy = false; let shown = self.liveShown; self.liveLock.unlock()
                 if shown, let img = img { self.liveImage = img }

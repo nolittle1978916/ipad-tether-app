@@ -60,7 +60,7 @@ struct SettingsView: View {
                 Section("ライブビュー") {
                     Toggle("撮影待ちの画面にライブビューを出す", isOn: $liveOn)
                     Picker("画質(大きさは 1024×768)", selection: $liveHigh) {
-                        Text("高(きれい・約26枚/秒)").tag(true)
+                        Text("高(きれい・約24枚/秒)").tag(true)
                         Text("低(なめらか・約33枚/秒)").tag(false)
                     }
                     LabeledContent("さっきまでの様子", value: camera.liveStatsText.isEmpty ? "まだ測っていません" : camera.liveStatsText)
