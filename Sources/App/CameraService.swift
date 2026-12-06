@@ -97,13 +97,18 @@ final class CameraService: ObservableObject, @unchecked Sendable {
     private var liveArmed = true
 
     /// 画面がライブビューを出したいか(撮影待ちの画面にいるときだけ true)。armed は設定の「ライブビューを出す」
-    func setLive(_ on: Bool, high: Bool, armed: Bool) {
-        guard on != liveWant || high != liveWantHigh || armed != liveArmed else { return }
-        liveWant = on; liveWantHigh = high; liveArmed = armed
+    /// watch: 写真の画面で半押しを見張る(映像は出さずに裏で流し続け、0xD224 を読む。12/6 NOLI さん「半押し2回でライブへ」)
+    func setLive(_ on: Bool, high: Bool, armed: Bool, watch: Bool = false) {
+        guard on != liveWant || high != liveWantHigh || armed != liveArmed || watch != halfWatch else { return }
+        liveWant = on; liveWantHigh = high; liveArmed = armed; halfWatch = watch
         liveLock.lock(); liveShown = on; liveLock.unlock()
         if !on { liveImage = nil }
-        keeper?.setLive(on, high: high, armed: armed)
+        keeper?.setHalfWatch(watch)
+        keeper?.setLive(on || watch, high: high, armed: armed)
     }
+    private var halfWatch = false
+    /// カメラのシャッター半押しを感じたとき(メインスレッドで呼ぶ)
+    var onHalfPress: () -> Void = {}
 
     /// 届いた JPEG を裏で絵にする。前の1コマをまだ絵にしている途中なら、この1コマは飛ばす(遅れをためないため)
     private func takeLiveFrame(_ data: Data) {
@@ -194,7 +199,9 @@ final class CameraService: ObservableObject, @unchecked Sendable {
         }
         k.onLiveStopped = { [weak self] in DispatchQueue.main.async { self?.liveImage = nil } }
         k.onCameraOrientation = { [weak self] v in DispatchQueue.main.async { self?.setCamOrient(v) } }
-        k.setLive(liveWant, high: liveWantHigh, armed: liveArmed)
+        k.onHalfPress = { [weak self] in DispatchQueue.main.async { self?.onHalfPress() } }
+        k.setHalfWatch(halfWatch)
+        k.setLive(liveWant || halfWatch, high: liveWantHigh, armed: liveArmed)
         k.discover = { [weak self] found, gaveUp in
             DispatchQueue.main.async {
                 guard let self = self, self.isOn else { return }

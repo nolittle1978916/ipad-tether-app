@@ -57,6 +57,8 @@ final class CameraKeeper: @unchecked Sendable {
     var onLiveStats: @Sendable (Double, Int, Double) -> Void = { _, _, _ in }
     var onLiveStopped: @Sendable () -> Void = {}
     var onCameraOrientation: @Sendable (UInt16) -> Void = { _ in }
+    var onHalfPress: @Sendable () -> Void = {}
+    private var halfWatch = false
     private var liveOn = false
     private var liveHigh = true
     private var liveArmed = false
@@ -66,6 +68,14 @@ final class CameraKeeper: @unchecked Sendable {
         queue.async {
             self.liveOn = on; self.liveHigh = high; self.liveArmed = armed
             self.session?.setLive(on, high: high, armed: armed)
+        }
+    }
+
+    /// 写真の画面で、半押しを見張る(PTPSession.setHalfWatch)
+    func setHalfWatch(_ on: Bool) {
+        queue.async {
+            self.halfWatch = on
+            self.session?.setHalfWatch(on)
         }
     }
 
@@ -205,6 +215,8 @@ final class CameraKeeper: @unchecked Sendable {
         s.onLiveStats = { [weak self] f, k, m in self?.onLiveStats(f, k, m) }
         s.onLiveStopped = { [weak self] in self?.onLiveStopped() }
         s.onCameraOrientation = { [weak self] v in self?.onCameraOrientation(v) }
+        s.onHalfPress = { [weak self] in self?.onHalfPress() }
+        s.setHalfWatch(halfWatch)
         s.setLive(liveOn, high: liveHigh, armed: liveArmed)
         s.onPreview = { [weak self] data in
             self?.onPreview(data)

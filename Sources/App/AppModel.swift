@@ -60,7 +60,10 @@ final class AppModel: ObservableObject {
 
     init() {
         camera.onPhoto = { [weak self] data in
-            Task { @MainActor in self?.receive(data) }
+            Task { @MainActor in self?.halfFirstAt = nil; self?.receive(data) }
+        }
+        camera.onHalfPress = { [weak self] in
+            Task { @MainActor in self?.cameraHalfPressed() }
         }
         camera.onPreview = { [weak self] data in
             Task { @MainActor in self?.showIncoming(data) }
@@ -99,9 +102,31 @@ final class AppModel: ObservableObject {
             let d = UserDefaults.standard
             let enabled = d.object(forKey: "liveOn") as? Bool ?? true
             let high = d.object(forKey: "liveHigh") as? Bool ?? true
-            let want = enabled && self.screen == .waiting && self.incomingPreview == nil && !self.isBusy
-                && UIApplication.shared.applicationState == .active
-            self.camera.setLive(want, high: high, armed: enabled)
+            let free = self.incomingPreview == nil && !self.isBusy && UIApplication.shared.applicationState == .active
+            let want = enabled && self.screen == .waiting && free
+            // 12/6 NOLI さん: 写真の画面では、カメラで半押しを2回続けたらライブへ戻す。そのために裏で見張る
+            // (一覧・確認・切り抜き・設定・印刷中・受け取り中は見張らない)
+            let watch = enabled && self.screen == .last && free
+            if !watch { self.halfFirstAt = nil }
+            self.camera.setLive(want, high: high, armed: enabled, watch: watch)
+        }
+    }
+
+    /// 1回目の半押しを感じた時刻。2回目がこの時間内に来たらライブへ戻す
+    private var halfFirstAt: Date?
+    /// 「続けて」とみなす間(秒)。試験では 1回目と2回目の間は約 0.7 秒(推測で余裕をみて 1.5 秒)
+    static let halfPressWindow: TimeInterval = 1.5
+
+    /// カメラの半押しを感じたとき。2回続けたらライブへ、1回だけなら何もしない(NOLI さん「連続じゃないときは戻さない」)
+    func cameraHalfPressed() {
+        guard screen == .last, incomingPreview == nil, !isBusy else { halfFirstAt = nil; return }
+        let now = Date()
+        if let t = halfFirstAt, now.timeIntervalSince(t) <= AppModel.halfPressWindow {
+            halfFirstAt = nil
+            camera.note("カメラで半押しが2回続いたので、ライブビューに戻ります")
+            backToWaiting()
+        } else {
+            halfFirstAt = now
         }
     }
 

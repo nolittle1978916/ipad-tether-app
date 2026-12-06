@@ -207,6 +207,9 @@ final class PTPSession: @unchecked Sendable {
     var onLiveStopped: @Sendable () -> Void = {}
     /// カメラの向き(0xD236。1=横、2=縦でシャッターが上、4=縦でシャッターが下。12/6 PC での解析)。変わったときだけ
     var onCameraOrientation: @Sendable (UInt16) -> Void = { _ in }
+    /// 写真の画面で、カメラのシャッター半押しを感じたとき(12/6 NOLI さん「半押し2回でライブへ」)。
+    /// 撮影後に止まった映像が戻った=1回目、映像中に 0xD224 が 0x0200 になった=2回目以降(PC での試験)
+    var onHalfPress: @Sendable () -> Void = {}
 
     // 本番のライブビュー(0.21.4)。liveWanted/liveHigh は外から(lock)、それ以外は撮影待ちの会話の中だけで使う
     private var liveWanted = false
@@ -227,6 +230,14 @@ final class PTPSession: @unchecked Sendable {
     private var orientNextRead = Date.distantPast
     private var orientLast: UInt16 = 0
     private var orientOK = true
+    /// 半押しを見張るか(外から、lock)。見張るときだけ 0xD224 を 0.1 秒おきに読む
+    private var halfWatch = false
+    private var halfNextRead = Date.distantPast
+    private var halfLastOn = false
+    private var halfOK = true
+    /// 撮影のあとで映像が止まっている(0x2009)
+    private var liveStalled = false
+    private var halfWasWatching = false
 
     /// ライブビューを流すか・画質(true=高)を決める。撮影待ちに入る前でも呼んでよい
     func setLive(_ on: Bool, high: Bool, armed: Bool) {
@@ -238,6 +249,12 @@ final class PTPSession: @unchecked Sendable {
         lock.unlock()
         if changed { c?.yield(.liveToggle) }
     }
+
+    /// 半押しの見張りを入れる・切る(写真の画面にいるあいだだけ入れる)
+    func setHalfWatch(_ on: Bool) {
+        lock.lock(); halfWatch = on; lock.unlock()
+    }
+    private var halfWatching: Bool { lock.lock(); defer { lock.unlock() }; return halfWatch }
 
     private var liveRequest: (on: Bool, high: Bool, armed: Bool) {
         lock.lock(); defer { lock.unlock() }
@@ -889,7 +906,8 @@ final class PTPSession: @unchecked Sendable {
                         cont.yield(.live)
                     } else {
                         // 撮影のあと(0x2009)は、半押しで戻るまで 0.5 秒おきに静かに見に行く(連打しない)
-                        try await Task.sleep(nanoseconds: liveFails >= 3 ? 500_000_000 : 50_000_000)
+                        // 写真の画面で半押しを見張っている間は 0.25 秒おき(1回目の半押しのすぐあとの2回目を取りこぼさないため)
+                        try await Task.sleep(nanoseconds: liveFails >= 3 ? (halfWatching ? 250_000_000 : 500_000_000) : 50_000_000)
                         cont.yield(.live)
                     }
                 case .closeRequest:
@@ -980,9 +998,15 @@ final class PTPSession: @unchecked Sendable {
     /// 1コマ取る。取れたら true。通信が切れたときは投げる(会話をやり直すため)
     private func liveFrame(_ cmd: PTPLink) async throws -> Bool {
         let t0 = Date()
+        // 見張りを入れた直後は「止まっていた」をいったん忘れる。見張っていない間(写真の受け取り中など)に
+        // 半押しで戻っていた分を、1回目の半押しと数えないため(1回だけで戻ってしまうのを防ぐ)
+        let watchNow = halfWatching
+        if watchNow && !halfWasWatching { liveStalled = false; halfLastOn = false }
+        halfWasWatching = watchNow
         let info = try await transact(cmd, op: 0x1008, params: [0x8000_0001], timeout: 5)
         guard info.code == 0x2001 else {
             liveFails += 1
+            if info.code == 0x2009 { liveStalled = true }
             // シャッターを押すと 0x2009 になり、写真を受け取って「受け取り済み」を伝えるまで映像は来ない(PC での解析)
             if liveFails == 1 { log("【ライブビュー】映像が止まりました(\(codeText(info)))。撮影のあとは、カメラのシャッターを半押しすると戻ります") }
             return false
@@ -996,7 +1020,28 @@ final class PTPSession: @unchecked Sendable {
         }
         if liveFails >= 3 { log("【ライブビュー】映像が戻りました") }
         liveFails = 0
+        let watching = halfWatching
+        if liveStalled {
+            liveStalled = false
+            // 撮影のあと、止まっていた映像が戻った = 1回目の半押し(このとき 0xD224 には出ない、PC での試験)
+            if watching { log("【半押し】映像が戻りました(1回目の半押し)"); onHalfPress() }
+        }
         onLiveFrame(Data(g.data))
+        // 写真の画面にいる間は、半押し(0xD224 が 0x0200)を 0.1 秒おきに読む。印は 0.2〜0.4 秒しか続かない(PC での試験)。
+        // AF-ON(0x0800 / 0x8800)と全押し(0x0100)は数えない
+        if watching && halfOK && Date() >= halfNextRead {
+            halfNextRead = Date().addingTimeInterval(0.1)
+            if let v = try await readU16Prop(cmd, 0xD224) {
+                let on = (v & 0x0200) != 0 && (v & 0x0100) == 0
+                if on && !halfLastOn { log("【半押し】0xD224 = 0x" + String(v, radix: 16)); onHalfPress() }
+                halfLastOn = on
+            } else {
+                halfOK = false
+                log("【半押し】0xD224 は読めませんでした。半押しでライブに戻る動きは使えません")
+            }
+        } else if !watching {
+            halfLastOn = false
+        }
         // カメラを縦に構えたかを、2 秒おきに読む(変化の通知 0xD212 には出ないため。映像の合間に読んでよい、PC での解析)
         if orientOK && Date() >= orientNextRead {
             orientNextRead = Date().addingTimeInterval(2)
