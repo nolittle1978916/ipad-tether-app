@@ -213,6 +213,7 @@ final class PTPSession: @unchecked Sendable {
     private var liveOpenHigh = false
     private var liveTid: UInt32 = 0
     private var liveFails = 0
+    private var liveNextTry = Date.distantPast
     private var liveStatAt = Date()
     private var liveStatFrames = 0
     private var liveStatBytes = 0
@@ -770,6 +771,11 @@ final class PTPSession: @unchecked Sendable {
                         }
                     }
                 case .tick:
+                    // ライブビューを始められなかった・止まったとき(シャッターのあとなど)は、2秒ごとに始め直す
+                    if config.liveView && connectedWithFuji && !liveOpen && liveRequest.on && Date() >= liveNextTry {
+                        liveNextTry = Date().addingTimeInterval(2)
+                        cont.yield(.liveToggle)
+                    }
                     if Date().timeIntervalSince(beatStart) >= 30 {
                         log(String(format: "【定期確認のまとめ 30秒】0xD212 %d 回(1秒以上 %d 回、最長 %.1f 秒)、写真の一覧 %d 回(1秒以上 %d 回、最長 %.1f 秒)、カメラ内の数 %d",
                                    beatD212, beatD212Slow, beatMaxD212, beatPoll, beatPollSlow, beatMaxPoll, beatHandles))
@@ -961,7 +967,12 @@ final class PTPSession: @unchecked Sendable {
     private func liveFrame(_ cmd: PTPLink) async throws -> Bool {
         let t0 = Date()
         let info = try await transact(cmd, op: 0x1008, params: [0x8000_0001], timeout: 5)
-        guard info.code == 0x2001 else { liveFails += 1; return false }
+        guard info.code == 0x2001 else {
+            liveFails += 1
+            // シャッターを押すと 0x2009 になり、写真を受け取って「受け取り済み」を伝えるまで映像は来ない(PC での解析)
+            if liveFails == 1 { log("【ライブビュー】映像が止まりました(\(codeText(info)))。撮影された写真を受け取ったら始め直します") }
+            return false
+        }
         let g = try await transact(cmd, op: 0x1009, params: [0x8000_0001], timeout: 5)
         _ = try await transact(cmd, op: 0x100B, params: [0x8000_0001, 0], timeout: 5)
         guard g.code == 0x2001, g.data.count > 2, g.data[0] == 0xFF, g.data[1] == 0xD8 else {
