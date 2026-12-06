@@ -226,11 +226,7 @@ final class CameraKeeper: @unchecked Sendable {
         s.onFinished = { [weak self, weak s] in
             guard let self = self else { return }
             let off = s?.endedByPowerOff ?? false
-            let forLive = s?.endedForLiveRestart ?? false
-            self.queue.async {
-                if forLive { self.failures = 0 }   // ライブビューを戻すためのつなぎ直しは、失敗ではないので待たずに探す
-                self.sessionEnded(gen: gen, powerOff: off)
-            }
+            self.queue.async { self.sessionEnded(gen: gen, powerOff: off) }
         }
         session = s
         s.start()

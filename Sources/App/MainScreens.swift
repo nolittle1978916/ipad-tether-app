@@ -214,7 +214,9 @@ private struct WaitingContent: View {
                     .font(.largeTitle.bold())
                     .multilineTextAlignment(.center)
                 TText(camera.state == .connected
-                     ? "撮ると、ここに写真が出ます。シャッターはカメラで押します。"
+                     ? ((UserDefaults.standard.object(forKey: "liveOn") as? Bool ?? true)
+                        ? "カメラのシャッターを半押しすると、ここにライブビューが出ます。撮ると写真が出ます。"
+                        : "撮ると、ここに写真が出ます。シャッターはカメラで押します。")
                      : "カメラの電源を入れて、テザー撮影の接続セットを選んでください。見つかると自動でつながります。",
                       wrapAt: 20)
                     .font(.title3)

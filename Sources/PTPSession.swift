@@ -214,13 +214,9 @@ final class PTPSession: @unchecked Sendable {
     private var liveTid: UInt32 = 0
     private var liveFails = 0
     private var liveNextTry = Date.distantPast
-    /// このつながりでライブビューを開いたことがあるか。開いたあとに撮影されると、同じつながりのままでは
-    /// ライブビューが戻らない(PC での解析: TCP を閉じて出会いからつなぎ直すと戻る。カメラ側で約14秒かかる)
-    private var liveUsedHere = false
+    /// 「次の1コマを取る」の繰り返しが動いているか(二重に動かさないため)
+    private var liveLoop = false
     private var liveArmed = false
-    private var endedForLive = false
-    /// ライブビューを戻すために、自分から会話を終えた(つなぎ直しを急ぐ)
-    var endedForLiveRestart: Bool { lock.lock(); defer { lock.unlock() }; return endedForLive }
     private var liveStatAt = Date()
     private var liveStatFrames = 0
     private var liveStatBytes = 0
@@ -852,27 +848,10 @@ final class PTPSession: @unchecked Sendable {
                             beatHandles = all.count
                             let fresh = all.filter { !known.contains($0) }.sorted()
                             // 写真の受け取りを速くするため、受け取る間はライブビューを止める(Wi-Fi を取り合わないように)
-                            if !fresh.isEmpty && liveOpen { await closeLive(cmd, why: "写真を受け取るため") }
                             for handle in fresh {
                                 log("定期確認で、新しい写真を見つけました(番号 \(handle))")
                                 known.insert(handle)
                                 shots += await fetchObject(cmd, handle: handle)
-                            }
-                            if !fresh.isEmpty && config.liveView {
-                                if liveUsedHere && liveRequest.armed {
-                                    // 同じつながりのままではライブビューが戻らないので、つなぎ直す(写真は受け取り済み・SD の写真は消えない)
-                                    log("【ライブビュー】撮影のあとは、つなぎ直さないとライブビューが戻りません。カメラとつなぎ直します(約15秒)")
-                                    lock.lock(); endedForLive = true; lock.unlock()
-                                    do {
-                                        let r = try await transact(cmd, op: 0x1003, timeout: 3)
-                                        log("CloseSession の返事: \(codeText(r))")
-                                    } catch {
-                                        log("CloseSession の返事がありませんでした(\(error))")
-                                    }
-                                    closing = true
-                                } else {
-                                    cont.yield(.liveToggle)
-                                }
                             }
                             known.formUnion(all)
                             onHandles(Set(all).subtracting(failedHandles))
@@ -884,23 +863,27 @@ final class PTPSession: @unchecked Sendable {
                 case .eventClosed:
                     if !isStopped { log("通知用の接続が閉じました。定期確認だけで続けます") }
                 case .liveToggle:
+                    // 12/6 PC での解析: 撮影のあとは、開いたまま待つ(閉じる・開き直すは断られ、状態が悪くなる)。
+                    // シャッターを半押しすると、カメラ側で映像が戻る(NOLI さん「カメラ側でボタンを押したときだけでいい」)。
+                    // そのため、ほかの画面に移っても閉じずに「取りに行くのを休む」だけにする。閉じるのは画質の切りかえと会話の終わりだけ
                     guard config.liveView, connectedWithFuji, !powerOff else { break }
                     let want = liveRequest
-                    if liveOpen && (!want.on || want.high != liveOpenHigh) {
-                        await closeLive(cmd, why: want.on ? "画質を切りかえるため" : "ライブビューを使わない画面になったため")
+                    if liveOpen && want.on && want.high != liveOpenHigh && liveFails == 0 {
+                        await closeLive(cmd, why: "画質を切りかえるため")
                     }
                     if want.on && !liveOpen {
-                        if await openLive(cmd, high: want.high) { cont.yield(.live) }
+                        if await openLive(cmd, high: want.high), !liveLoop { liveLoop = true; cont.yield(.live) }
+                    } else if want.on && liveOpen && !liveLoop {
+                        liveLoop = true
+                        cont.yield(.live)
                     }
                 case .live:
-                    guard liveOpen, !powerOff else { break }
-                    guard liveRequest.on else { cont.yield(.liveToggle); break }
+                    guard liveOpen, !powerOff, liveRequest.on else { liveLoop = false; break }
                     if try await liveFrame(cmd) {
                         cont.yield(.live)
-                    } else if liveFails >= 10 {
-                        await closeLive(cmd, why: "映像が10回続けて取れなかったため")
                     } else {
-                        try await Task.sleep(nanoseconds: 20_000_000)
+                        // 撮影のあと(0x2009)は、半押しで戻るまで 0.5 秒おきに静かに見に行く(連打しない)
+                        try await Task.sleep(nanoseconds: liveFails >= 3 ? 500_000_000 : 50_000_000)
                         cont.yield(.live)
                     }
                 case .closeRequest:
@@ -965,7 +948,7 @@ final class PTPSession: @unchecked Sendable {
                 onLiveStopped()
                 return false
             }
-            liveOpen = true; liveOpenHigh = high; liveTid = t; liveFails = 0; liveUsedHere = true
+            liveOpen = true; liveOpenHigh = high; liveTid = t; liveFails = 0
             liveStatAt = Date(); liveStatFrames = 0; liveStatBytes = 0; liveStatTime = 0
             log("【ライブビュー】始めました(1024×768、画質 " + (high ? "高" : "低") + ")")
             return true
@@ -995,7 +978,7 @@ final class PTPSession: @unchecked Sendable {
         guard info.code == 0x2001 else {
             liveFails += 1
             // シャッターを押すと 0x2009 になり、写真を受け取って「受け取り済み」を伝えるまで映像は来ない(PC での解析)
-            if liveFails == 1 { log("【ライブビュー】映像が止まりました(\(codeText(info)))。撮影された写真を受け取ったら始め直します") }
+            if liveFails == 1 { log("【ライブビュー】映像が止まりました(\(codeText(info)))。撮影のあとは、カメラのシャッターを半押しすると戻ります") }
             return false
         }
         let g = try await transact(cmd, op: 0x1009, params: [0x8000_0001], timeout: 5)
@@ -1005,6 +988,7 @@ final class PTPSession: @unchecked Sendable {
             if liveFails == 1 { log("【ライブビュー】映像の形が違います: \(codeText(g))、\(g.data.count) バイト") }
             return false
         }
+        if liveFails >= 3 { log("【ライブビュー】映像が戻りました") }
         liveFails = 0
         onLiveFrame(Data(g.data))
         liveStatFrames += 1
