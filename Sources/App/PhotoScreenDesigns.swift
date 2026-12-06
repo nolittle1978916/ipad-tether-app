@@ -191,7 +191,7 @@ struct IncomingPreviewScreen: View {
                 .interpolation(.medium)
                 .scaledToFit()
                 .frame(width: stand ? area.size.height : area.size.width, height: stand ? area.size.width : area.size.height)
-                .rotationEffect(.degrees((stand ? -90 : 0) + (turned ? 180 : 0)))
+                .rotationEffect(.degrees(stand ? -90 : (turned ? 180 : 0)))
                 .frame(width: area.size.width, height: area.size.height)
         }
         .clipped()
@@ -223,8 +223,9 @@ struct PhotoScreen: View {
             let shift = max(-free, min(0, free - Kizai.railWidth))
             PhotoImage(photo: photo, url: model.store.url(for: photo), maxPixel: 2400, focusCrop: true)
                 .frame(width: stand ? area.size.height : area.size.width, height: stand ? area.size.width : area.size.height)
-                // 12/6 NOLI さん: iPad 縦向きでは、写真の上が画面の左に来るように(ライブビューと同じ向き)
-                .rotationEffect(.degrees((stand ? -90 : 0) + (turned ? 180 : 0)))
+                // 12/6 NOLI さん: iPad 縦向きでは、横で撮った写真の上が画面の左に来るように(ライブビューと同じ向き)。
+                // 縦で撮った写真は、iPad 縦向きではまっすぐ立てたまま(180度足すとさかさまになる、0.21.4(56)の不具合)
+                .rotationEffect(.degrees(stand ? -90 : (turned ? 180 : 0)))
                 .frame(width: area.size.width, height: area.size.height)
                 .offset(x: railLeft ? -shift : shift)
         }

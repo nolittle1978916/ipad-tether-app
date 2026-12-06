@@ -28,6 +28,9 @@ enum UIShotFlag {
             for (i, size) in sizes.enumerated() {
                 let img = UIGraphicsImageRenderer(size: size, format: fmt).image { ctx in
                     colors[i].setFill(); ctx.fill(CGRect(origin: .zero, size: size))
+                    // 写真の上がどちらか分かるように、上の端に空色の帯を描く(向きの確認用)
+                    UIColor(red: 0.5, green: 0.7, blue: 0.9, alpha: 1).setFill()
+                    ctx.fill(CGRect(x: 0, y: 0, width: size.width, height: size.height * 0.15))
                     UIColor.white.setFill()
                     ctx.fill(CGRect(x: size.width * 0.35, y: size.height * 0.35, width: size.width * 0.3, height: size.height * 0.3))
                 }
