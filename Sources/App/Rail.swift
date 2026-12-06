@@ -88,8 +88,15 @@ struct RailItem: View {
 }
 
 /// 右端のレール
+/// 12/6 NOLI さん「縦の時のメニューバーの表示順をさかさまに」: 縦向き(回した画面)では、列の並びを上下逆にする。
+/// 列全体を上下に裏返し、中の1つ1つをもう一度裏返して元の向きにもどす(並びの順番だけが逆になる)
+extension View {
+    func railFlip(_ on: Bool) -> some View { scaleEffect(x: 1, y: on ? -1 : 1) }
+}
+
 struct Rail: View {
     @Environment(\.railLeft) private var railLeft
+    @Environment(\.turned) private var turned
     @ObservedObject var model: AppModel
     @ObservedObject var camera: CameraService
     @ObservedObject var printer: PrintService
@@ -103,13 +110,17 @@ struct Rail: View {
             RailLinkGauges(printer: printer)
             Spacer().frame(height: 16)
             RailItem(title: "設定", icon: "gearshape") { model.showSettings = true }
+                .railFlip(turned)
             Spacer().frame(height: 32)   // 切断は、ほかのボタンから離す
             if camera.isOn {
                 RailItem(title: "切断", icon: "powerplug", destructive: true) { confirmDisconnect = true }
+                    .railFlip(turned)
             } else {
                 RailItem(title: "接続", icon: "link") { camera.start() }
+                    .railFlip(turned)
             }
         }
+        .railFlip(turned)
         .padding(.vertical, 20)
         .frame(width: Kizai.railWidth)
         .frame(maxHeight: .infinity)
@@ -128,17 +139,22 @@ struct Rail: View {
                 .fixedSize()
             }
             .frame(height: Kizai.mainButton + 18)
+            .railFlip(turned)
         } else if model.screen == .last, let p = model.shownPhoto {
             let noFilm = printer.filmLeft == 0
             RailItem(title: noFilm ? "NO FILM" : "PRINT", icon: "printer.fill", main: true, big: true) { model.requestPrint([p.id]) }
                 .disabled(noFilm || printer.isRunning)
+                .railFlip(turned)
             // 切り抜きは印刷の確認画面へ移した(0.21.3(45) NOLI さん「印刷を一度押した後に出して」)
             // 12/6 NOLI さん: 「待機」を「Go LIVE」にして、印刷(PRINT)と同じ大きさに(文字は英語で)
             RailItem(title: "Go LIVE", icon: "circle.fill", big: true, tint: Color(red: 0.92, green: 0.24, blue: 0.24)) { model.backToWaiting() }
+                .railFlip(turned)
             RailItem(title: "一覧", icon: "square.grid.2x2") { model.showBrowser = true }
+                .railFlip(turned)
         } else {
             RailItem(title: "一覧", icon: "square.grid.2x2") { model.showBrowser = true }
                 .disabled(model.store.photos.isEmpty)
+                .railFlip(turned)
         }
     }
 }
@@ -227,6 +243,7 @@ struct RailUpright<Content: View>: View {
 /// 列の中の Link+ の様子(フィルムの残り枚数と電池)。色は 白→黄→オレンジ→赤(12/1 の決定)。押すと読み直す
 struct RailLinkGauges: View {
     @ObservedObject var printer: PrintService
+    @Environment(\.turned) private var turned
 
     var body: some View {
         Button { printer.refreshInfo() } label: {
@@ -245,6 +262,7 @@ struct RailLinkGauges: View {
                     .frame(width: 60, height: 56)
                     .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(film == .critical ? Color.red : Color.clear))
                 }
+                .railFlip(turned)
                 RailUpright {
                     VStack(spacing: 2) {
                         Image(systemName: off ? "powersleep" : (printer.charging ? "bolt.fill" : batteryIcon))
@@ -257,6 +275,7 @@ struct RailLinkGauges: View {
                     .frame(width: 60, height: 56)
                     .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(battery == .critical ? Color.red : Color.clear))
                 }
+                .railFlip(turned)
             }
         }
         .buttonStyle(.plain)
