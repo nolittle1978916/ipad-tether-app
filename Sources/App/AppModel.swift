@@ -86,6 +86,23 @@ final class AppModel: ObservableObject {
         // アプリを開いたら、Link+ のフィルム残りと電池を1回読む(少し待ってから)
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in self?.printer.refreshInfo() }
         startLinkWatch()
+        startLiveWatch()
+    }
+
+    /// 0.21.4 ライブビュー(NOLI さん 12/6「案A 待ち画面がライブ」「画質は設定で切りかえ」、最初は高):
+    /// 撮影待ちの画面を出していて、ほかの操作をしていないときだけ流す。0.25 秒ごとに見直す(変わったときだけ伝える)
+    private var liveWatch: Timer?
+    private func startLiveWatch() {
+        guard liveWatch == nil else { return }
+        liveWatch = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
+            guard let self = self else { return }
+            let d = UserDefaults.standard
+            let enabled = d.object(forKey: "liveOn") as? Bool ?? true
+            let high = d.object(forKey: "liveHigh") as? Bool ?? true
+            let want = enabled && self.screen == .waiting && self.incomingPreview == nil && !self.isBusy
+                && UIApplication.shared.applicationState == .active
+            self.camera.setLive(want, high: high)
+        }
     }
 
     /// 0.21.3(45) NOLI さん「指定した画面で Link+ の電源が入っていれば表示させておける」:

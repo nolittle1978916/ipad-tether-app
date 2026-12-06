@@ -188,8 +188,13 @@ private struct WaitingContent: View {
 
     var body: some View {
         // iPad 縦向きのときも、並びは横向きのまま、文字だけ縦書きにする(写真の画面と同じ。NOLI さん、2026-12-03)
-        scroll
-            .background(Kizai.bgBase)
+        // 0.21.4: ライブビューが来ていれば、撮影待ちの画面をライブビューにする(NOLI さん 12/6「案A」)
+        if let img = camera.liveImage {
+            LiveViewPane(image: img)
+        } else {
+            scroll
+                .background(Kizai.bgBase)
+        }
     }
 
     private var scroll: some View {
@@ -356,5 +361,49 @@ extension View {
         } else {
             self
         }
+    }
+}
+
+
+/// 撮影待ちの画面のライブビュー(1024×768)。印刷される所(チェキの形)を点線で出し、外は少し暗くする
+struct LiveViewPane: View {
+    let image: CGImage
+
+    var body: some View {
+        GeometryReader { g in
+            let iw = CGFloat(image.width), ih = CGFloat(image.height)
+            let scale = min(g.size.width / iw, g.size.height / ih)
+            let w = iw * scale, h = ih * scale
+            let c = CropMath.defaultCrop(width: image.width, height: image.height)
+            let box = CGRect(x: CGFloat(c.x) * w, y: CGFloat(c.y) * h, width: CGFloat(c.w) * w, height: CGFloat(c.h) * h)
+            ZStack(alignment: .topLeading) {
+                Image(decorative: image, scale: 1)
+                    .resizable()
+                    .interpolation(.medium)
+                    .frame(width: w, height: h)
+                Path { p in
+                    p.addRect(CGRect(x: 0, y: 0, width: w, height: h))
+                    p.addRect(box)
+                }
+                .fill(Color.black.opacity(0.45), style: FillStyle(eoFill: true))
+                Rectangle()
+                    .stroke(Kizai.amber, style: StrokeStyle(lineWidth: 2, dash: [10, 8]))
+                    .frame(width: box.width, height: box.height)
+                    .offset(x: box.minX, y: box.minY)
+                HStack(spacing: 6) {
+                    Circle().fill(Color.red).frame(width: 9, height: 9)
+                    TText("ライブ")
+                }
+                .font(Kizai.gauge(13, weight: .semibold))
+                .foregroundStyle(.white)
+                .padding(.horizontal, 10).padding(.vertical, 5)
+                .background(Capsule().fill(Color.black.opacity(0.55)))
+                .padding(14)
+            }
+            .frame(width: w, height: h)
+            .frame(width: g.size.width, height: g.size.height)
+        }
+        .background(Color.black)
+        .accessibilityLabel("カメラのライブビュー")
     }
 }

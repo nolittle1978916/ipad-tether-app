@@ -178,6 +178,8 @@ final class PTPSession: @unchecked Sendable {
         var cardRecord: Int = 0
         /// 大きい写真を受け取る前に、カメラの小さな見本の絵(GetThumb)を先に読んで渡す(0.21.2(31)、表示を早くするため)
         var previewThumb: Bool = false
+        /// 0.21.4: 本番のライブビュー(1024×768)を使えるようにする。実際に流すかは setLive で決める
+        var liveView: Bool = false
     }
 
     private enum LoopItem: Sendable {
@@ -186,6 +188,10 @@ final class PTPSession: @unchecked Sendable {
         case eventClosed
         /// 外から「会話を終える」と頼まれた(CloseSession を送ってから切る)
         case closeRequest
+        /// ライブビューの「流す/止める・画質」が変わった
+        case liveToggle
+        /// ライブビューの次の1コマを取る
+        case live
     }
 
     let config: Config
@@ -195,6 +201,37 @@ final class PTPSession: @unchecked Sendable {
     var onPreview: @Sendable (Data) -> Void = { _ in }
     /// ライブビューの映像(JPEG 1枚)が届いたとき
     var onLiveFrame: @Sendable (Data) -> Void = { _ in }
+    /// ライブビューの様子(1秒あたりの枚数・1コマの大きさ・1コマにかかる時間)。約5秒ごと
+    var onLiveStats: @Sendable (_ fps: Double, _ kb: Int, _ ms: Double) -> Void = { _, _, _ in }
+    /// ライブビューが止まった(写真の受け取り・設定の切りかえ・失敗など)
+    var onLiveStopped: @Sendable () -> Void = {}
+
+    // 本番のライブビュー(0.21.4)。liveWanted/liveHigh は外から(lock)、それ以外は撮影待ちの会話の中だけで使う
+    private var liveWanted = false
+    private var liveHigh = false
+    private var liveOpen = false
+    private var liveOpenHigh = false
+    private var liveTid: UInt32 = 0
+    private var liveFails = 0
+    private var liveStatAt = Date()
+    private var liveStatFrames = 0
+    private var liveStatBytes = 0
+    private var liveStatTime = 0.0
+
+    /// ライブビューを流すか・画質(true=高)を決める。撮影待ちに入る前でも呼んでよい
+    func setLive(_ on: Bool, high: Bool) {
+        lock.lock()
+        let changed = liveWanted != on || liveHigh != high
+        liveWanted = on; liveHigh = high
+        let c = loopCont
+        lock.unlock()
+        if changed { c?.yield(.liveToggle) }
+    }
+
+    private var liveRequest: (on: Bool, high: Bool) {
+        lock.lock(); defer { lock.unlock() }
+        return (liveWanted, liveHigh)
+    }
     var onFinished: @Sendable () -> Void = {}
     /// セッションが開けて、撮影待ちに入る直前(つながった)
     var onConnected: @Sendable () -> Void = {}
@@ -667,6 +704,7 @@ final class PTPSession: @unchecked Sendable {
             setFinisher { cont.finish() }
             lock.lock(); loopCont = cont; lock.unlock()
             defer { lock.lock(); loopCont = nil; lock.unlock() }
+            if connectedWithFuji && config.liveView { cont.yield(.liveToggle) }
 
             if let ev = evLink {
                 reader = Task { [self] in
@@ -795,14 +833,18 @@ final class PTPSession: @unchecked Sendable {
                         }
                         if h.code == 0x2001 {
                             var r = ByteReader(h.data)
-                            let all = try r.u32Array()
+                            // 0x80000001 はライブビューの仮の番号なので、写真として扱わない
+                            let all = try r.u32Array().filter { $0 != 0x8000_0001 }
                             beatHandles = all.count
                             let fresh = all.filter { !known.contains($0) }.sorted()
+                            // 写真の受け取りを速くするため、受け取る間はライブビューを止める(Wi-Fi を取り合わないように)
+                            if !fresh.isEmpty && liveOpen { await closeLive(cmd, why: "写真を受け取るため") }
                             for handle in fresh {
                                 log("定期確認で、新しい写真を見つけました(番号 \(handle))")
                                 known.insert(handle)
                                 shots += await fetchObject(cmd, handle: handle)
                             }
+                            if !fresh.isEmpty && config.liveView { cont.yield(.liveToggle) }
                             known.formUnion(all)
                             onHandles(Set(all).subtracting(failedHandles))
                         }
@@ -812,8 +854,29 @@ final class PTPSession: @unchecked Sendable {
                     }
                 case .eventClosed:
                     if !isStopped { log("通知用の接続が閉じました。定期確認だけで続けます") }
+                case .liveToggle:
+                    guard config.liveView, connectedWithFuji, !powerOff else { break }
+                    let want = liveRequest
+                    if liveOpen && (!want.on || want.high != liveOpenHigh) {
+                        await closeLive(cmd, why: want.on ? "画質を切りかえるため" : "ライブビューを使わない画面になったため")
+                    }
+                    if want.on && !liveOpen {
+                        if await openLive(cmd, high: want.high) { cont.yield(.live) }
+                    }
+                case .live:
+                    guard liveOpen, !powerOff else { break }
+                    guard liveRequest.on else { cont.yield(.liveToggle); break }
+                    if try await liveFrame(cmd) {
+                        cont.yield(.live)
+                    } else if liveFails >= 10 {
+                        await closeLive(cmd, why: "映像が10回続けて取れなかったため")
+                    } else {
+                        try await Task.sleep(nanoseconds: 20_000_000)
+                        cont.yield(.live)
+                    }
                 case .closeRequest:
                     powerOff = false
+                    if liveOpen { await closeLive(cmd, why: "会話を終えるため") }
                     log("カメラに「会話を終えます」(CloseSession)を送ります")
                     do {
                         let r = try await transact(cmd, op: 0x1003, timeout: 3)
@@ -848,6 +911,79 @@ final class PTPSession: @unchecked Sendable {
                 log("✖ 途中で止まりました: \(error)")
             }
         }
+    }
+
+    // MARK: - 本番のライブビュー(0.21.4)
+    // 手順は PC での解析(X-H2 実機・無線・ファーム 5.20)どおり:
+    //  開く前: 0xD174(大きさ 1=1024×768)と 0xD173(画質 1=高 / 3=低)を、GetDevicePropDesc を読んでから書く
+    //  開く: InitiateOpenCapture(0x101C, [0,0])
+    //  1コマ: GetObjectInfo → GetObject → DeleteObject(どれも仮の番号 0x80000001)
+    //  閉じる: TerminateOpenCapture(0x1018, [開いたときの番号])
+
+    private func openLive(_ cmd: PTPLink, high: Bool) async -> Bool {
+        do {
+            for (prop, value) in [(UInt16(0xD174), UInt16(1)), (UInt16(0xD173), UInt16(high ? 1 : 3))] {
+                _ = try await transact(cmd, op: 0x1014, params: [UInt32(prop)], timeout: 5)
+                let w = try await transactOut(cmd, op: 0x1016, params: [UInt32(prop)], payload: [UInt8(value & 0xFF), UInt8(value >> 8)], timeout: 5)
+                if w.code != 0x2001 { log("【ライブビュー】設定 \(PTPNames.hex16(prop)) を \(value) にできませんでした: \(codeText(w))(このまま続けます)") }
+            }
+            let t = currentTid() + 1
+            let r = try await transact(cmd, op: 0x101C, params: [0, 0], timeout: 8)
+            guard r.code == 0x2001 else {
+                log("【ライブビュー】始められませんでした(InitiateOpenCapture: \(codeText(r)))")
+                onLiveStopped()
+                return false
+            }
+            liveOpen = true; liveOpenHigh = high; liveTid = t; liveFails = 0
+            liveStatAt = Date(); liveStatFrames = 0; liveStatBytes = 0; liveStatTime = 0
+            log("【ライブビュー】始めました(1024×768、画質 " + (high ? "高" : "低") + ")")
+            return true
+        } catch {
+            log("【ライブビュー】始める途中で失敗しました: \(error)")
+            onLiveStopped()
+            return false
+        }
+    }
+
+    private func closeLive(_ cmd: PTPLink, why: String) async {
+        guard liveOpen else { return }
+        liveOpen = false
+        onLiveStopped()
+        do {
+            let r = try await transact(cmd, op: 0x1018, params: [liveTid], timeout: 5)
+            log("【ライブビュー】止めました(\(why)): \(codeText(r))")
+        } catch {
+            log("【ライブビュー】止める命令に返事がありませんでした(\(why)): \(error)")
+        }
+    }
+
+    /// 1コマ取る。取れたら true。通信が切れたときは投げる(会話をやり直すため)
+    private func liveFrame(_ cmd: PTPLink) async throws -> Bool {
+        let t0 = Date()
+        let info = try await transact(cmd, op: 0x1008, params: [0x8000_0001], timeout: 5)
+        guard info.code == 0x2001 else { liveFails += 1; return false }
+        let g = try await transact(cmd, op: 0x1009, params: [0x8000_0001], timeout: 5)
+        _ = try await transact(cmd, op: 0x100B, params: [0x8000_0001, 0], timeout: 5)
+        guard g.code == 0x2001, g.data.count > 2, g.data[0] == 0xFF, g.data[1] == 0xD8 else {
+            liveFails += 1
+            if liveFails == 1 { log("【ライブビュー】映像の形が違います: \(codeText(g))、\(g.data.count) バイト") }
+            return false
+        }
+        liveFails = 0
+        onLiveFrame(Data(g.data))
+        liveStatFrames += 1
+        liveStatBytes += g.data.count
+        liveStatTime += Date().timeIntervalSince(t0)
+        let span = Date().timeIntervalSince(liveStatAt)
+        if span >= 5 {
+            let fps = Double(liveStatFrames) / span
+            let kb = liveStatBytes / max(liveStatFrames, 1) / 1024
+            let ms = liveStatTime / Double(max(liveStatFrames, 1)) * 1000
+            onLiveStats(fps, kb, ms)
+            log(String(format: "【ライブビュー】%.1f 枚/秒、1コマ平均 %d KB、1コマの取得 %.0f ミリ秒", fps, kb, ms))
+            liveStatAt = Date(); liveStatFrames = 0; liveStatBytes = 0; liveStatTime = 0
+        }
+        return true
     }
 
     // MARK: - ライブビューの試し(テスト8)

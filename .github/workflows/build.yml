@@ -159,7 +159,7 @@ jobs:
               osascript -e 'tell application "Simulator" to activate' -e 'delay 1' -e 'tell application "System Events" to key code 123 using command down' || echo "rotate failed"
               sleep 4
             fi
-            for s in waiting off last incoming last-portrait-photo last-low last-empty arrival browser crop confirm1 confirm-tone confirm3 settings settings-camera printing printfail; do
+            for s in waiting live off last incoming last-portrait-photo last-low last-empty arrival browser crop confirm1 confirm-tone confirm3 settings settings-camera printing printfail; do
               xcrun simctl terminate "$UDID" dev.ipadtether.practice 2>/dev/null || true
               xcrun simctl launch "$UDID" dev.ipadtether.practice -uiShot "$s"
               sleep 6
@@ -167,7 +167,7 @@ jobs:
             done
             # 縦さかさま(カメラが下、列は下)を、決めて写す
             if [ "$o" = portrait ]; then
-              for s in waiting last last-low arrival; do
+              for s in waiting live last last-low arrival; do
                 xcrun simctl terminate "$UDID" dev.ipadtether.practice 2>/dev/null || true
                 xcrun simctl launch "$UDID" dev.ipadtether.practice -uiShot "$s" -camSide top
                 sleep 6
@@ -177,7 +177,7 @@ jobs:
           done
           # 明るい表示(ライトモード)の iPad でも読めるかを見る(横向きのまま)
           xcrun simctl ui "$UDID" appearance light
-          for s in waiting last incoming browser confirm1 confirm-tone settings settings-camera; do
+          for s in waiting live last incoming browser confirm1 confirm-tone settings settings-camera; do
             xcrun simctl terminate "$UDID" dev.ipadtether.practice 2>/dev/null || true
             xcrun simctl launch "$UDID" dev.ipadtether.practice -uiShot "$s"
             sleep 6

@@ -38,6 +38,8 @@ final class CameraKeeper: @unchecked Sendable {
         /// 0.21.2 の試し: SD カードへの記録(0 = 触らない、1 = RAW+JPEG)
         var cardRecord = 0
         var previewThumb = false
+        /// 0.21.4: ライブビュー(1024×768)を使えるようにする
+        var liveView = false
         /// 電源オフの合図のあと、探すのを休む秒数(すぐ探すと、カメラが電源を落とせないため。テスト10・11で確かめた)
         var quietAfterPowerOff: Double = 20
     }
@@ -51,6 +53,19 @@ final class CameraKeeper: @unchecked Sendable {
     var onImage: @Sendable (Data, String) -> Void = { _, _ in }
     var onPreview: @Sendable (Data) -> Void = { _ in }
     var onPhase: @Sendable (Phase) -> Void = { _ in }
+    var onLiveFrame: @Sendable (Data) -> Void = { _ in }
+    var onLiveStats: @Sendable (Double, Int, Double) -> Void = { _, _, _ in }
+    var onLiveStopped: @Sendable () -> Void = {}
+    private var liveOn = false
+    private var liveHigh = true
+
+    /// ライブビューを流すか・画質(true=高)。つなぎ直したあとも覚えておく
+    func setLive(_ on: Bool, high: Bool) {
+        queue.async {
+            self.liveOn = on; self.liveHigh = high
+            self.session?.setLive(on, high: high)
+        }
+    }
 
     let options: Options
     private let queue = DispatchQueue(label: "CameraKeeper")
@@ -166,6 +181,7 @@ final class CameraKeeper: @unchecked Sendable {
         cfg.freeAfterReceive = options.freeAfterReceive
         cfg.cardRecord = options.cardRecord
         cfg.previewThumb = options.previewThumb
+        cfg.liveView = options.liveView
         cfg.maxFujiChangeLogs = 400
         cfg.previousHandles = lastHandles
         cfg.pollTimeout = options.pollTimeout
@@ -183,6 +199,10 @@ final class CameraKeeper: @unchecked Sendable {
             guard let self = self else { return }
             self.queue.async { if gen == self.generation { self.lastHandles = hs } }
         }
+        s.onLiveFrame = { [weak self] data in self?.onLiveFrame(data) }
+        s.onLiveStats = { [weak self] f, k, m in self?.onLiveStats(f, k, m) }
+        s.onLiveStopped = { [weak self] in self?.onLiveStopped() }
+        s.setLive(liveOn, high: liveHigh)
         s.onPreview = { [weak self] data in
             self?.onPreview(data)
         }

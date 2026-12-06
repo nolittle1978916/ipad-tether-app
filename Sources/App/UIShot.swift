@@ -57,6 +57,16 @@ enum UIShotFlag {
                 if let ids2 = ids.dropLast().last { model.show(ids2) }
                 model.incomingPreview = small
             }
+        case "live":
+            // ライブビューの見え方(空・地面・人の形を描いた 1024×768 の仮の絵)
+            let r = UIGraphicsImageRenderer(size: CGSize(width: 1024, height: 768), format: { let f = UIGraphicsImageRendererFormat(); f.scale = 1; return f }())
+            let im = r.image { ctx in
+                UIColor(red: 0.5, green: 0.7, blue: 0.9, alpha: 1).setFill(); ctx.fill(CGRect(x: 0, y: 0, width: 1024, height: 420))
+                UIColor(red: 0.3, green: 0.45, blue: 0.25, alpha: 1).setFill(); ctx.fill(CGRect(x: 0, y: 420, width: 1024, height: 348))
+                UIColor(red: 0.8, green: 0.25, blue: 0.28, alpha: 1).setFill(); ctx.fill(CGRect(x: 450, y: 300, width: 130, height: 330))
+                UIColor(red: 0.9, green: 0.75, blue: 0.62, alpha: 1).setFill(); ctx.cgContext.fillEllipse(in: CGRect(x: 470, y: 200, width: 90, height: 100))
+            }
+            if let cg = im.cgImage { model.camera.debugSetLive(cg) }
         case "last-portrait-photo":
             if ids.count >= 2 { model.show(ids[ids.count - 2]) }
         case "browser":

@@ -9,6 +9,8 @@ struct SettingsView: View {
     @State private var confirmDelete = false
     @AppStorage("cardRecordRawJpeg") private var cardRecordRawJpeg = false
     @AppStorage("previewThumb") private var previewThumb = true
+    @AppStorage("liveOn") private var liveOn = true
+    @AppStorage("liveHigh") private var liveHigh = true
 
     private var version: String {
         let v = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
@@ -52,6 +54,17 @@ struct SettingsView: View {
                         .id("cardRecord")
                         .onChange(of: cardRecordRawJpeg) { _, v in camera.restartForSettings("SDカードにも RAW+JPEG: \(v ? "オン" : "オフ")") }
                     Text(cardRecordRawJpeg ? "オン:つなぐたびに、カメラに「SDカードにも RAW+JPEG を記録して」と頼みます(12/4に、カードに JPEG と RAW の両方が残ることを確認済み)。切りかえると、アプリが自分でカメラとつなぎ直します。" : "オフ:カメラの設定のまま触りません(前にオンにしてカメラの設定が変わっていれば、カードへの記録は続きます)。切りかえると、アプリが自分でカメラとつなぎ直します。")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+
+                Section("ライブビュー") {
+                    Toggle("撮影待ちの画面にライブビューを出す", isOn: $liveOn)
+                    Picker("画質(大きさは 1024×768)", selection: $liveHigh) {
+                        Text("高(きれい・約26枚/秒)").tag(true)
+                        Text("低(なめらか・約33枚/秒)").tag(false)
+                    }
+                    LabeledContent("さっきまでの様子", value: camera.liveStatsText.isEmpty ? "まだ測っていません" : camera.liveStatsText)
+                    Text("写真を受け取っている間と、この設定などを開いている間は止まります。画質は、設定を閉じて撮影待ちの画面に戻ると切りかわります。")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
 

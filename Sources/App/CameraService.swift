@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import ImageIO
 
 /// 本番アプリのカメラ係。テスト10で確かめた「つなぎっぱなし・切れたら自動でつなぎ直す」を使う。
 /// 届いた写真は onPhoto で渡す。記録は「点検」で写せるように、最後の 3000 行だけ持つ。
@@ -52,10 +53,49 @@ final class CameraService: ObservableObject, @unchecked Sendable {
     /// iPad の Wi-Fi の住所が 192.0.0.x(iPhone のテザリングで、IPv4 がもらえていない)
     @Published private(set) var needsManualIP = false
     @Published private(set) var ipText = ""
+    /// ライブビューの最新の1コマ(0.21.4)。止まっているときは nil
+    @Published private(set) var liveImage: CGImage?
+    /// ライブビューの様子(例「26.1 枚/秒・160 KB・38 ms」)
+    @Published private(set) var liveStatsText = ""
+    private let liveDecode = DispatchQueue(label: "liveDecode", qos: .userInteractive)
+    private let liveLock = NSLock()
+    private var liveBusy = false
+    private var liveShown = false
+    private var liveWant = false
+    private var liveWantHigh = true
+
+    /// 画面がライブビューを出したいか(撮影待ちの画面にいるときだけ true)
+    func setLive(_ on: Bool, high: Bool) {
+        guard on != liveWant || high != liveWantHigh else { return }
+        liveWant = on; liveWantHigh = high
+        liveLock.lock(); liveShown = on; liveLock.unlock()
+        if !on { liveImage = nil }
+        keeper?.setLive(on, high: high)
+    }
+
+    /// 届いた JPEG を裏で絵にする。前の1コマをまだ絵にしている途中なら、この1コマは飛ばす(遅れをためないため)
+    private func takeLiveFrame(_ data: Data) {
+        liveLock.lock()
+        if liveBusy || !liveShown { liveLock.unlock(); return }
+        liveBusy = true
+        liveLock.unlock()
+        liveDecode.async { [weak self] in
+            guard let self = self else { return }
+            var img: CGImage?
+            if let src = CGImageSourceCreateWithData(data as CFData, nil) {
+                img = CGImageSourceCreateImageAtIndex(src, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary)
+            }
+            DispatchQueue.main.async {
+                self.liveLock.lock(); self.liveBusy = false; let shown = self.liveShown; self.liveLock.unlock()
+                if shown, let img = img { self.liveImage = img }
+            }
+        }
+    }
 
     #if DEBUG
     /// 画面の写し(クラウドの iPad で画面を確かめる)専用: 状態だけを決める
     func debugSet(state: State, on: Bool) { self.state = state; self.isOn = on }
+    func debugSetLive(_ img: CGImage) { liveImage = img; liveStatsText = "26.0 枚/秒・160 KB・38 ms" }
     #endif
 
     /// 写真が届いたとき(メインスレッドで呼ぶ)
@@ -109,7 +149,14 @@ final class CameraService: ObservableObject, @unchecked Sendable {
         opts.previewThumb = UserDefaults.standard.object(forKey: "previewThumb") as? Bool ?? true
         note(opts.previewThumb ? "写真が届く前に、カメラの小さな見本の絵を先に出します" : "小さな見本の絵は出しません(設定でオフ)")
         opts.tracePolls = true   // 0.20.5: 返事が遅い・普通でないときだけ記録(電源が落ちない件の調べもの)
+        opts.liveView = true
         let k = CameraKeeper(options: opts)
+        k.onLiveFrame = { [weak self] d in self?.takeLiveFrame(d) }
+        k.onLiveStats = { [weak self] f, kb, ms in
+            DispatchQueue.main.async { self?.liveStatsText = String(format: "%.1f 枚/秒・%d KB・%.0f ms", f, kb, ms) }
+        }
+        k.onLiveStopped = { [weak self] in DispatchQueue.main.async { self?.liveImage = nil } }
+        k.setLive(liveWant, high: liveWantHigh)
         k.discover = { [weak self] found, gaveUp in
             DispatchQueue.main.async {
                 guard let self = self, self.isOn else { return }
@@ -172,6 +219,7 @@ final class CameraService: ObservableObject, @unchecked Sendable {
         note("カメラとの接続を切ります(会話を終えると伝えてから切ります)")
         keeper?.stop(graceful: true)
         keeper = nil
+        liveImage = nil
         state = .off
         ipTimer?.invalidate()
         ipTimer = nil
