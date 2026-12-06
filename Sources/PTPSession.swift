@@ -238,6 +238,9 @@ final class PTPSession: @unchecked Sendable {
     /// 撮影のあとで映像が止まっている(0x2009)
     private var liveStalled = false
     private var halfWasWatching = false
+    private var liveOpenedAt = Date.distantPast
+    /// 半押しの見張り中に、撮影(全押し 0x0100、または映像の停止)が起きた。数えかけの半押しを取り消す
+    var onShutterSeen: @Sendable () -> Void = {}
 
     /// ライブビューを流すか・画質(true=高)を決める。撮影待ちに入る前でも呼んでよい
     func setLive(_ on: Bool, high: Bool, armed: Bool) {
@@ -901,7 +904,7 @@ final class PTPSession: @unchecked Sendable {
                         cont.yield(.live)
                     }
                 case .live:
-                    guard liveOpen, !powerOff, liveRequest.on else { liveLoop = false; break }
+                    guard liveOpen, !powerOff, liveRequest.on else { liveLoop = false; halfWasWatching = false; break }
                     if try await liveFrame(cmd) {
                         cont.yield(.live)
                     } else {
@@ -957,6 +960,8 @@ final class PTPSession: @unchecked Sendable {
     //  閉じる: TerminateOpenCapture(0x1018, [開いたときの番号])
 
     private func openLive(_ cmd: PTPLink, high: Bool) async -> Bool {
+        liveStalled = false
+        liveOpenedAt = Date()
         do {
             // つなぎ直した直後は、前のライブビューの1コマ(0x80000001)が残っていて、設定の書き込みが断られることがある。先に消す
             _ = try? await transact(cmd, op: 0x100B, params: [0x8000_0001, 0], timeout: 5)
@@ -1006,7 +1011,12 @@ final class PTPSession: @unchecked Sendable {
         let info = try await transact(cmd, op: 0x1008, params: [0x8000_0001], timeout: 5)
         guard info.code == 0x2001 else {
             liveFails += 1
-            if info.code == 0x2009 { liveStalled = true }
+            // 撮影で止まった、とみなすのは 0x2009 が3回続いたときだけ。開いた直後(2秒)の 0x2009 は数えない
+            // (一瞬の 0x2009 を「止まった→戻った=1回目の半押し」と数えないため)
+            if info.code == 0x2009 && liveFails >= 3 && Date().timeIntervalSince(liveOpenedAt) > 2 && !liveStalled {
+                liveStalled = true
+                if watchNow { onShutterSeen() }
+            }
             // シャッターを押すと 0x2009 になり、写真を受け取って「受け取り済み」を伝えるまで映像は来ない(PC での解析)
             if liveFails == 1 { log("【ライブビュー】映像が止まりました(\(codeText(info)))。撮影のあとは、カメラのシャッターを半押しすると戻ります") }
             return false
@@ -1024,6 +1034,8 @@ final class PTPSession: @unchecked Sendable {
         if liveStalled {
             liveStalled = false
             // 撮影のあと、止まっていた映像が戻った = 1回目の半押し(このとき 0xD224 には出ない、PC での試験)
+            // 半押しを押したまま映像が戻ったときに、同じ半押しを 0xD224 でもう1回数えないよう、「押されている」から始める
+            halfLastOn = true
             if watching { log("【半押し】映像が戻りました(1回目の半押し)"); onHalfPress() }
         }
         onLiveFrame(Data(g.data))
@@ -1033,6 +1045,7 @@ final class PTPSession: @unchecked Sendable {
             halfNextRead = Date().addingTimeInterval(0.1)
             if let v = try await readU16Prop(cmd, 0xD224) {
                 let on = (v & 0x0200) != 0 && (v & 0x0100) == 0
+                if (v & 0x0100) != 0 { onShutterSeen() }
                 if on && !halfLastOn { log("【半押し】0xD224 = 0x" + String(v, radix: 16)); onHalfPress() }
                 halfLastOn = on
             } else {

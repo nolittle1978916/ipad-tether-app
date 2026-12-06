@@ -60,10 +60,13 @@ final class AppModel: ObservableObject {
 
     init() {
         camera.onPhoto = { [weak self] data in
-            Task { @MainActor in self?.halfFirstAt = nil; self?.receive(data) }
+            Task { @MainActor in self?.cancelHalfPress(); self?.receive(data) }
         }
         camera.onHalfPress = { [weak self] in
             Task { @MainActor in self?.cameraHalfPressed() }
+        }
+        camera.onShutterSeen = { [weak self] in
+            Task { @MainActor in self?.cancelHalfPress() }
         }
         camera.onPreview = { [weak self] data in
             Task { @MainActor in self?.showIncoming(data) }
@@ -123,11 +126,27 @@ final class AppModel: ObservableObject {
         let now = Date()
         if let t = halfFirstAt, now.timeIntervalSince(t) <= AppModel.halfPressWindow {
             halfFirstAt = nil
-            camera.note("カメラで半押しが2回続いたので、ライブビューに戻ります")
-            backToWaiting()
+            // 2回目の半押しが、そのまま撮影(全押し)になることがある。0.5 秒待って、撮影でなければライブへ
+            halfSwitch?.cancel()
+            let w = DispatchWorkItem { [weak self] in
+                guard let self = self, self.screen == .last, self.incomingPreview == nil, !self.isBusy else { return }
+                self.camera.note("カメラで半押しが2回続いたので、ライブビューに戻ります")
+                self.backToWaiting()
+            }
+            halfSwitch = w
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: w)
         } else {
             halfFirstAt = now
         }
+    }
+
+    private var halfSwitch: DispatchWorkItem?
+
+    /// 撮影を感じたら、数えかけの半押しと、切りかえの予定を取り消す
+    func cancelHalfPress() {
+        halfFirstAt = nil
+        halfSwitch?.cancel()
+        halfSwitch = nil
     }
 
     /// 0.21.3(45) NOLI さん「指定した画面で Link+ の電源が入っていれば表示させておける」:

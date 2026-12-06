@@ -58,6 +58,7 @@ final class CameraKeeper: @unchecked Sendable {
     var onLiveStopped: @Sendable () -> Void = {}
     var onCameraOrientation: @Sendable (UInt16) -> Void = { _ in }
     var onHalfPress: @Sendable () -> Void = {}
+    var onShutterSeen: @Sendable () -> Void = {}
     private var halfWatch = false
     private var liveOn = false
     private var liveHigh = true
@@ -216,6 +217,7 @@ final class CameraKeeper: @unchecked Sendable {
         s.onLiveStopped = { [weak self] in self?.onLiveStopped() }
         s.onCameraOrientation = { [weak self] v in self?.onCameraOrientation(v) }
         s.onHalfPress = { [weak self] in self?.onHalfPress() }
+        s.onShutterSeen = { [weak self] in self?.onShutterSeen() }
         s.setHalfWatch(halfWatch)
         s.setLive(liveOn, high: liveHigh, armed: liveArmed)
         s.onPreview = { [weak self] data in

@@ -109,6 +109,8 @@ final class CameraService: ObservableObject, @unchecked Sendable {
     private var halfWatch = false
     /// カメラのシャッター半押しを感じたとき(メインスレッドで呼ぶ)
     var onHalfPress: () -> Void = {}
+    /// 撮影(全押し・映像の停止)を感じたとき(メインスレッドで呼ぶ)
+    var onShutterSeen: () -> Void = {}
 
     /// 届いた JPEG を裏で絵にする。前の1コマをまだ絵にしている途中なら、この1コマは飛ばす(遅れをためないため)
     private func takeLiveFrame(_ data: Data) {
@@ -200,6 +202,7 @@ final class CameraService: ObservableObject, @unchecked Sendable {
         k.onLiveStopped = { [weak self] in DispatchQueue.main.async { self?.liveImage = nil } }
         k.onCameraOrientation = { [weak self] v in DispatchQueue.main.async { self?.setCamOrient(v) } }
         k.onHalfPress = { [weak self] in DispatchQueue.main.async { self?.onHalfPress() } }
+        k.onShutterSeen = { [weak self] in DispatchQueue.main.async { self?.onShutterSeen() } }
         k.setHalfWatch(halfWatch)
         k.setLive(liveWant || halfWatch, high: liveWantHigh, armed: liveArmed)
         k.discover = { [weak self] found, gaveUp in
