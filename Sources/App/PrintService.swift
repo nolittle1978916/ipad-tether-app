@@ -42,15 +42,20 @@ final class PrintService: ObservableObject, @unchecked Sendable {
     @Published private(set) var lines: [String] = []
     /// 失敗した1枚について、印刷の命令をまだ送っていなかった(=その1枚のフィルムは使っていない、と言える)
     @Published private(set) var failedBeforePrint = false
+    /// 失敗したときに、次に何をすればよいか(理由ごとに変える)。空なら決まりの文を出す
+    @Published private(set) var failHint = ""
+    /// 印刷されたかどうか分からない(印刷の実行を送ったあとで、つながりが切れた・確かめられなかった)
+    @Published private(set) var resultUnknown = false
 
     #if DEBUG
     /// 画面の写し(クラウドの iPad で画面を確かめる)専用
     func debugSet(film: Int?, battery: Int?, charging: Bool) {
         filmLeft = film; batteryPercent = battery; self.charging = charging; infoDate = Date().addingTimeInterval(-120)
     }
-    func debugPhase(_ p: Phase, running: Bool, current: Int, total: Int, message: String) {
+    func debugPhase(_ p: Phase, running: Bool, current: Int, total: Int, message: String, hint: String = "", unknown: Bool = false) {
         phase = p; isRunning = running; self.current = current; self.total = total; self.message = message
-        if case .failed = p { failedBeforePrint = true }
+        if case .failed = p { failedBeforePrint = !unknown }
+        failHint = hint; resultUnknown = unknown
     }
     #endif
 
@@ -69,6 +74,9 @@ final class PrintService: ObservableObject, @unchecked Sendable {
 
     private func setFailedBeforePrint(_ v: Bool) {
         DispatchQueue.main.async { [weak self] in self?.failedBeforePrint = v }
+    }
+    private func setFailHint(_ hint: String, unknown: Bool = false) {
+        DispatchQueue.main.async { [weak self] in self?.failHint = hint; self?.resultUnknown = unknown }
     }
 
     private func add(_ line: String) {
@@ -178,12 +186,14 @@ final class PrintService: ObservableObject, @unchecked Sendable {
             add("―― \(i + 1) / \(jobs.count) 枚目(写真 \(job.photoID)) ――")
             set(.preparing, "\(i + 1) 枚目の画像を作っています")
             setFailedBeforePrint(true)
+            setFailHint("")
             let bytes: [UInt8]
             do {
                 let prep = try PrintImage.prepare(source: job.jpeg, mode: mode, correction: correction, crop: job.crop, tone: tone)
                 add(el() + "送る画像(\(mode.label)): " + prep.note)
                 bytes = [UInt8](prep.jpeg)
             } catch {
+                setFailHint("この写真は、印刷用の画像にできませんでした。別の写真で試してください。")
                 set(.failed("画像を作れませんでした: \(error)"), "\(i + 1) 枚目の画像を作れませんでした")
                 return
             }
@@ -192,18 +202,24 @@ final class PrintService: ObservableObject, @unchecked Sendable {
             let ble = LinkPlusBLE()
             ble.onLog = { [weak self] line in self?.add(line) }
             self.ble = ble
+            var connected = false
+            var commandMaybeSent = false
             do {
                 try ble.connect(timeout: 40)
+                connected = true
                 add(el() + "Link+ につながりました")
                 let client = LinkPlusClient(transport: ble) { [weak self] line in self?.add(line) }
                 client.onProgress = { [weak self] sent, all in
                     let f = all > 0 ? Double(sent) / Double(all) : 0
                     self?.set(f >= 1 ? .printing : .sending(f), f >= 1 ? "印刷しています(\(i + 1) / \(jobs.count) 枚目)" : "画像を送っています(\(i + 1) / \(jobs.count) 枚目)")
                 }
+                // 印刷の実行を送る直前までは、失敗しても「フィルムは使っていません」と言える
+                client.onBeforePrintCommand = { [weak self] in
+                    commandMaybeSent = true
+                    self?.setFailedBeforePrint(false)
+                }
                 self.client = client
                 set(.sending(0), "画像を送っています(\(i + 1) / \(jobs.count) 枚目)")
-                // ここから先で失敗すると、Link+ が印刷を始めたかどうか分からない(フィルムを使ったかもしれない)
-                setFailedBeforePrint(false)
                 let r = try client.run(.print(jpeg: bytes, design: mode == .design))
                 add(el() + "結果: " + r.summary)
                 // 印刷の前に読んだ電池と、印刷のあとのフィルム残りを覚える
@@ -213,6 +229,14 @@ final class PrintService: ObservableObject, @unchecked Sendable {
                 ble.disconnect()
                 self.client = nil
                 self.ble = nil
+                // 印刷の実行は送ったが、フィルムが減ったのを確かめられなかった: 失敗とも成功とも言えない。
+                // 続けて印刷せずに止め、プリンターを見てもらう(二重に印刷させない・続けて無駄にしない)
+                if r.sentPrintCommand && !r.finishedPrinting {
+                    setFailHint("プリンターから写真が出てきたかを確かめてください。出ていなければ、写真を選び直して印刷してください。", unknown: true)
+                    let rest = jobs.count - (i + 1)
+                    set(.failed("印刷されたか分かりません"), "\(i + 1) 枚目は、印刷されたか確かめられませんでした" + (rest > 0 ? "。残りの \(rest) 枚は印刷していません" : ""))
+                    return
+                }
                 if r.filmAfter == 0 && i + 1 < jobs.count {
                     set(.failed("フィルムがなくなりました"), "フィルムがなくなりました。\(done) 枚印刷しました。残りは印刷していません")
                     return
@@ -223,6 +247,16 @@ final class PrintService: ObservableObject, @unchecked Sendable {
                 self.ble = nil
                 if stopRequested { break }
                 add("失敗: \(error)")
+                // 理由ごとに、次にすることを変える
+                if !connected {
+                    setFailHint("Link+ の電源が入っているか、iPad の Bluetooth がオンか、iPhone の公式アプリがつないでいないかを確かめてください。もう一度印刷するときは、写真を選び直してください。")
+                } else if commandMaybeSent {
+                    setFailHint("印刷の途中でつながりが切れました。プリンターから写真が出てきたかを確かめてください。出ていなければ、写真を選び直して印刷してください。", unknown: true)
+                } else if case LPError.printer(let why) = error, why.contains("フィルム") {
+                    setFailHint("フィルムを確かめてください。もう一度印刷するときは、写真を選び直してください。")
+                } else {
+                    setFailHint("画像を送っている途中で止まりました。Link+ の電池と、iPad との距離を確かめてください。もう一度印刷するときは、写真を選び直してください。")
+                }
                 set(.failed("\(error)"), "\(i + 1) 枚目で止まりました。\(done) 枚印刷しました")
                 return
             }

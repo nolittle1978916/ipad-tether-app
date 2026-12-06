@@ -288,6 +288,21 @@ final class PTPSession: @unchecked Sendable {
     private var usbStyle = false
     /// 受け取りの途中で失敗した写真の番号(つなぎ直したあとに、もう一度受け取るため、一覧の知らせから外す)
     private var failedHandles = Set<UInt32>()
+    /// 受け取りに失敗した回数(番号ごと)
+    private var failTries: [UInt32: Int] = [:]
+    /// 写真を受け取れなかったとき(3回試してもだめだったとき)。画面で知らせる
+    var onTransferFailed: @Sendable (String) -> Void = { _ in }
+
+    /// 受け取りに失敗した写真を覚える(あとで受け取り直す)。3回目なら知らせる
+    private func markFailed(_ handle: UInt32, _ why: String) {
+        failedHandles.insert(handle)
+        let n = (failTries[handle] ?? 0) + 1
+        failTries[handle] = n
+        if n == 3 {
+            log("写真(番号 \(handle))を3回受け取れませんでした: \(why)")
+            onTransferFailed(why)
+        }
+    }
     /// 撮影待ちの間だけ使える、待ち行列の入口(会話を終える頼みを入れるため)
     private var loopCont: AsyncStream<LoopItem>.Continuation?
 
@@ -707,12 +722,15 @@ final class PTPSession: @unchecked Sendable {
                     }
                     onHandles(known.subtracting(catchUp).subtracting(failedHandles))
                 } else {
-                    pollOK = false
-                    log("GetObjectHandles の返事: \(codeText(h))。定期確認はやめて、通知だけで待ちます")
+                    // 12/6 点検: 一覧を読めないまま進むと、「つながっています」のまま写真が届かなくなる。つなぎ直す
+                    log("GetObjectHandles の返事: \(codeText(h))。写真の一覧を読めないので、つなぎ直します")
+                    throw PTPError.protocolError("写真の一覧を読めませんでした(\(codeText(h)))")
                 }
+            } catch let e as PTPError {
+                throw e
             } catch {
-                pollOK = false
-                log("写真の一覧を読めませんでした(\(error))。定期確認はやめて、通知だけで待ちます")
+                log("写真の一覧を読めませんでした(\(error))。つなぎ直します")
+                throw PTPError.badData("写真の一覧を読めませんでした(\(error))")
             }
 
             onConnected()
@@ -872,7 +890,9 @@ final class PTPSession: @unchecked Sendable {
                             // 0x80000001 はライブビューの仮の番号なので、写真として扱わない
                             let all = try r.u32Array().filter { $0 != 0x8000_0001 }
                             beatHandles = all.count
-                            let fresh = all.filter { !known.contains($0) }.sorted()
+                            // 12/6 点検: 受け取りに失敗した写真は、3回まで受け取り直す
+                            let retry = all.filter { failedHandles.contains($0) && (failTries[$0] ?? 0) < 3 }
+                            let fresh = (all.filter { !known.contains($0) } + retry).sorted()
                             // 写真の受け取りを速くするため、受け取る間はライブビューを止める(Wi-Fi を取り合わないように)
                             for handle in fresh {
                                 log("定期確認で、新しい写真を見つけました(番号 \(handle))")
@@ -1316,6 +1336,7 @@ final class PTPSession: @unchecked Sendable {
             let ir = try await transact(cmd, op: 0x1008, params: [handle])
             guard ir.code == 0x2001 else {
                 log("GetObjectInfo(番号 \(handle))の返事: \(codeText(ir))")
+                markFailed(handle, "写真の情報を読めませんでした(\(codeText(ir)))")
                 return 0
             }
             var o = PTPObjectInfo()
@@ -1364,6 +1385,7 @@ final class PTPSession: @unchecked Sendable {
                 }
                 if last.code != 0x2001 && all.isEmpty {
                     log("GetPartialObject の返事: \(codeText(last))")
+                    markFailed(handle, "写真を受け取れませんでした(\(codeText(last)))")
                     return 0
                 }
                 gr = PTPResult(code: 0x2001, params: [], data: all)
@@ -1373,15 +1395,17 @@ final class PTPSession: @unchecked Sendable {
             log(String(format: "★★★ 写真を受け取りました: %d KB、%.1f 秒、%.1f MB/秒", kb, sec, Double(gr.data.count) / 1_048_576 / sec))
             if gr.data.count >= 2 && gr.data[0] == 0xFF && gr.data[1] == 0xD8 {
                 if !key.isEmpty { onReceivedKey(key) }
+                failedHandles.remove(handle); failTries[handle] = nil
                 onImage(Data(gr.data), "\(o.filename)  \(o.width)×\(o.height)  \(kb) KB  受信 \(String(format: "%.1f", sec)) 秒")
                 await freeFromQueue(cmd, handle: handle, name: o.filename)
                 return 1
             } else {
                 log("受け取ったデータが JPEG の形ではありません: " + PTPNames.hexBytes(gr.data))
+                markFailed(handle, "受け取ったデータが写真の形ではありませんでした")
                 return 0
             }
         } catch {
-            failedHandles.insert(handle)
+            markFailed(handle, "\(error)")
             log("写真の受け取りに失敗: \(error)")
             return 0
         }

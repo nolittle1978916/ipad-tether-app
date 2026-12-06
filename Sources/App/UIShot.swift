@@ -113,6 +113,13 @@ enum UIShotFlag {
         case "printing":
             if let id = ids.last { model.show(id) }
             model.printer.debugPhase(.sending(0.4), running: true, current: 2, total: 3, message: "写真を Link+ に送っています")
+        case "printunknown":
+            if let id = ids.last { model.show(id) }
+            model.printer.debugPhase(.failed("印刷されたか分かりません"), running: false, current: 1, total: 1, message: "1 枚目は、印刷されたか確かめられませんでした",
+                                     hint: "プリンターから写真が出てきたかを確かめてください。出ていなければ、写真を選び直して印刷してください。", unknown: true)
+        case "storagefull":
+            if let id = ids.last { model.show(id) }
+            model.errorNote = "届いた写真を、アプリの中に保存できませんでした。iPad の空きが足りないかもしれません。写真は写真アプリに保存しました。\n\niPad の「設定」→「一般」→「iPad ストレージ」で空きを確かめてください。"
         case "printfail":
             if let id = ids.last { model.show(id) }
             model.printer.debugPhase(.failed("Link+ が見つかりません"), running: false, current: 1, total: 1,

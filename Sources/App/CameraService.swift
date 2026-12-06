@@ -111,6 +111,8 @@ final class CameraService: ObservableObject, @unchecked Sendable {
     var onHalfPress: () -> Void = {}
     /// 撮影(全押し・映像の停止)を感じたとき(メインスレッドで呼ぶ)
     var onShutterSeen: () -> Void = {}
+    /// 写真を何度試しても受け取れなかったとき(メインスレッドで呼ぶ)
+    var onTransferFailed: (String) -> Void = { _ in }
 
     /// 届いた JPEG を裏で絵にする。前の1コマをまだ絵にしている途中なら、この1コマは飛ばす(遅れをためないため)
     private func takeLiveFrame(_ data: Data) {
@@ -203,6 +205,7 @@ final class CameraService: ObservableObject, @unchecked Sendable {
         k.onCameraOrientation = { [weak self] v in DispatchQueue.main.async { self?.setCamOrient(v) } }
         k.onHalfPress = { [weak self] in DispatchQueue.main.async { self?.onHalfPress() } }
         k.onShutterSeen = { [weak self] in DispatchQueue.main.async { self?.onShutterSeen() } }
+        k.onTransferFailed = { [weak self] why in DispatchQueue.main.async { self?.onTransferFailed(why) } }
         k.setHalfWatch(halfWatch)
         k.setLive(liveWant || halfWatch, high: liveWantHigh, armed: liveArmed)
         k.discover = { [weak self] found, gaveUp in
@@ -231,6 +234,8 @@ final class CameraService: ObservableObject, @unchecked Sendable {
         k.onPhase = { [weak self] phase in
             DispatchQueue.main.async {
                 guard let self = self else { return }
+                // 12/6 点検: つながりが切れたら、止まったライブの絵を「ライブ」のまま残さない
+                if case .connected = phase {} else { self.liveImage = nil }
                 switch phase {
                 case .stopped: self.state = .off
                 case .searching: self.state = .searching

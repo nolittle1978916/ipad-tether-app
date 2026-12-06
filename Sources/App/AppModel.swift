@@ -68,6 +68,12 @@ final class AppModel: ObservableObject {
         camera.onShutterSeen = { [weak self] in
             Task { @MainActor in self?.cancelHalfPress() }
         }
+        camera.onTransferFailed = { [weak self] why in
+            Task { @MainActor in
+                self?.clearIncoming()
+                self?.errorNote = "カメラから写真を受け取れませんでした(3回試しました)。写真はカメラの SD カードに残っているか確かめてください。\n\n理由: \(why)"
+            }
+        }
         camera.onPreview = { [weak self] data in
             Task { @MainActor in self?.showIncoming(data) }
         }
@@ -170,6 +176,8 @@ final class AppModel: ObservableObject {
     private var incomingTimer: Timer?
     private var incomingSeq = 0
     private var stateWatch: AnyCancellable?
+    /// 困ったことを、窓で知らせる(写真を保存できなかった など)。nil で閉じる
+    @Published var errorNote: String?
 
     func showIncoming(_ data: Data) {
         guard !isBusy, let img = UIImage(data: data) else { return }
@@ -193,7 +201,20 @@ final class AppModel: ObservableObject {
         guard let p = store.add(jpeg: data) else {
             incomingPreview = nil
             incomingTimer?.invalidate()
-            camera.note("届いたデータを写真として読めませんでした(\(data.count) バイト)")
+            if store.lastAddWriteFailed {
+                // iPad の空きがない など。写真を失わないよう、写真アプリには保存を試みる(設定がオフでも)
+                camera.note("届いた写真を iPad に書き込めませんでした(\(data.count) バイト)。空きが足りないかもしれません")
+                PhotoLibrarySaver.save(jpeg: data) { [weak self] outcome in
+                    let saved: Bool
+                    if case .saved = outcome { saved = true } else { saved = false }
+                    self?.errorNote = "届いた写真を、アプリの中に保存できませんでした。iPad の空きが足りないかもしれません。" +
+                        (saved ? "写真は写真アプリに保存しました。" : "写真アプリにも保存できませんでした。写真はカメラの SD カードに残っているか確かめてください。") +
+                        "\n\niPad の「設定」→「一般」→「iPad ストレージ」で空きを確かめてください。"
+                }
+            } else {
+                camera.note("届いたデータを写真として読めませんでした(\(data.count) バイト)")
+                errorNote = "カメラから届いたデータを、写真として読めませんでした。写真はカメラの SD カードに残っているか確かめてください。"
+            }
             return
         }
         if saveToLibrary {

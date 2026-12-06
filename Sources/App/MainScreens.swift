@@ -125,6 +125,11 @@ struct RootContent: View {
         .simultaneousGesture(TapGesture().onEnded { model.touched() })
         .simultaneousGesture(DragGesture(minimumDistance: 0).onChanged { _ in model.touched() })
         // 仕様書 v2.1 画面2: キャンセルを先に(押し間違い防止)
+        .alert("うまくいきませんでした", isPresented: Binding(get: { model.errorNote != nil }, set: { if !$0 { model.errorNote = nil } })) {
+            Button("閉じる", role: .cancel) { model.errorNote = nil }
+        } message: {
+            Text(model.errorNote ?? "")
+        }
         .alert("接続を切りますか?", isPresented: $confirmDisconnect) {
             Button("やめる", role: .cancel) {}
             Button("切る", role: .destructive) { camera.stop() }
@@ -322,7 +327,7 @@ struct PrintProgressView: View {
                                 .font(.headline)
                                 .foregroundStyle(Kizai.amberText)
                         }
-                        Text("Link+ の電源が入っているか、iPhone の公式アプリがつないでいないかを確かめてください。もう一度印刷するときは、写真を選び直してください。")
+                        Text(printer.failHint.isEmpty ? "Link+ の電源が入っているか、iPhone の公式アプリがつないでいないかを確かめてください。もう一度印刷するときは、写真を選び直してください。" : printer.failHint)
                             .font(.subheadline)
                             .multilineTextAlignment(.center)
                         CopyButton("記録をコピー") { printer.copyLog() }
@@ -347,7 +352,7 @@ struct PrintProgressView: View {
     private var title: String {
         switch printer.phase {
         case .finished: return "印刷しました"
-        case .failed: return "印刷できませんでした"
+        case .failed: return printer.resultUnknown ? "印刷されたか分かりません" : "印刷できませんでした"
         case .stopped: return "止めました"
         default: return "印刷中"
         }

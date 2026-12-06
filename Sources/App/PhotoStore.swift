@@ -66,7 +66,11 @@ final class PhotoStore: ObservableObject {
 
     /// 写真を1枚加える。JPEG として読めなければ nil
     @discardableResult
+    /// 最後の add が、iPad に書き込めずに失敗したか(空きがない など)。写真として読めなかったときは false
+    private(set) var lastAddWriteFailed = false
+
     func add(jpeg: Data, date: Date = Date()) -> StoredPhoto? {
+        lastAddWriteFailed = false
         guard let size = PhotoStore.pixelSize(of: jpeg) else { return nil }
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
@@ -83,6 +87,7 @@ final class PhotoStore: ObservableObject {
         do {
             try jpeg.write(to: url(for: p), options: .atomic)
         } catch {
+            lastAddWriteFailed = true
             return nil
         }
         photos.append(p)

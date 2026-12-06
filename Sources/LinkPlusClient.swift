@@ -64,6 +64,8 @@ final class LinkPlusClient: @unchecked Sendable {
 
     var options: Options
     var onLog: (String) -> Void
+    /// 印刷の実行を送る直前(ここから先で失敗すると、フィルムを使ったかどうか分からない)
+    var onBeforePrintCommand: () -> Void = {}
     var onProgress: ((Int, Int) -> Void)?
 
     private let transport: LPTransport
@@ -300,6 +302,7 @@ final class LinkPlusClient: @unchecked Sendable {
         }
 
         // 印刷の実行
+        onBeforePrintCommand()
         let printReply = try request(LPOp.printNow, [], timeout: options.replyTimeout)
         result.sentPrintCommand = true
         guard printReply.payload.first == 0 else {
@@ -312,7 +315,13 @@ final class LinkPlusClient: @unchecked Sendable {
         var last = afterEnd
         while Date().timeIntervalSince(printStart) < options.finishTimeout {
             Thread.sleep(forTimeInterval: options.pollInterval)
-            let st = try readStatus(quiet: true)
+            // 印刷の実行を送ったあとでつながりが切れても、失敗とは言えない(写真は出ているかもしれない)。
+            // 投げずに「分からない」として返す(失敗と出して、もう一度印刷させないため)
+            let st: LPStatus
+            do { st = try readStatus(quiet: true) } catch {
+                onLog("印刷の実行のあと、状態を読めなくなりました(\(error))。印刷されたかは分かりません")
+                break
+            }
             last = st
             let tail = LPCodec.hex(st.tail)
             if tail != lastTail || st.photosLeft != result.filmBefore {
