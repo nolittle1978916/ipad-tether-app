@@ -64,7 +64,7 @@ struct SettingsView: View {
                         Text("低(なめらか・約33枚/秒)").tag(false)
                     }
                     LabeledContent("さっきまでの様子", value: camera.liveStatsText.isEmpty ? "まだ測っていません" : camera.liveStatsText)
-                    Text("写真を受け取っている間と、この設定などを開いている間は止まります。画質は、設定を閉じて撮影待ちの画面に戻ると切りかわります。")
+                    Text("撮影すると、カメラの仕組みでライブビューが止まります。写真を受け取ったあと、アプリが自分でカメラとつなぎ直して戻します(約15秒)。この設定などを開いている間も止まります。画質は、設定を閉じて撮影待ちの画面に戻ると切りかわります。")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
 

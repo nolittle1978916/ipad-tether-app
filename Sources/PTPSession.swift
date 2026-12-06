@@ -214,14 +214,22 @@ final class PTPSession: @unchecked Sendable {
     private var liveTid: UInt32 = 0
     private var liveFails = 0
     private var liveNextTry = Date.distantPast
+    /// このつながりでライブビューを開いたことがあるか。開いたあとに撮影されると、同じつながりのままでは
+    /// ライブビューが戻らない(PC での解析: TCP を閉じて出会いからつなぎ直すと戻る。カメラ側で約14秒かかる)
+    private var liveUsedHere = false
+    private var liveArmed = false
+    private var endedForLive = false
+    /// ライブビューを戻すために、自分から会話を終えた(つなぎ直しを急ぐ)
+    var endedForLiveRestart: Bool { lock.lock(); defer { lock.unlock() }; return endedForLive }
     private var liveStatAt = Date()
     private var liveStatFrames = 0
     private var liveStatBytes = 0
     private var liveStatTime = 0.0
 
     /// ライブビューを流すか・画質(true=高)を決める。撮影待ちに入る前でも呼んでよい
-    func setLive(_ on: Bool, high: Bool) {
+    func setLive(_ on: Bool, high: Bool, armed: Bool) {
         lock.lock()
+        liveArmed = armed
         let changed = liveWanted != on || liveHigh != high
         liveWanted = on; liveHigh = high
         let c = loopCont
@@ -229,9 +237,9 @@ final class PTPSession: @unchecked Sendable {
         if changed { c?.yield(.liveToggle) }
     }
 
-    private var liveRequest: (on: Bool, high: Bool) {
+    private var liveRequest: (on: Bool, high: Bool, armed: Bool) {
         lock.lock(); defer { lock.unlock() }
-        return (liveWanted, liveHigh)
+        return (liveWanted, liveHigh, liveArmed)
     }
     var onFinished: @Sendable () -> Void = {}
     /// セッションが開けて、撮影待ちに入る直前(つながった)
@@ -687,7 +695,7 @@ final class PTPSession: @unchecked Sendable {
 
             onConnected()
             var shots = 0
-            for handle in catchUp {
+            for handle in catchUp where handle != 0x8000_0001 {
                 if isStopped { break }
                 log("切れている間に撮った写真かもしれないので調べます(番号 \(handle))")
                 shots += await fetchObject(cmd, handle: handle)
@@ -773,7 +781,7 @@ final class PTPSession: @unchecked Sendable {
                 case .tick:
                     // ライブビューを始められなかった・止まったとき(シャッターのあとなど)は、2秒ごとに始め直す
                     if config.liveView && connectedWithFuji && !liveOpen && liveRequest.on && Date() >= liveNextTry {
-                        liveNextTry = Date().addingTimeInterval(2)
+                        liveNextTry = Date().addingTimeInterval(10)   // 連打するとカメラの状態が悪くなる(PC での解析)
                         cont.yield(.liveToggle)
                     }
                     if Date().timeIntervalSince(beatStart) >= 30 {
@@ -850,7 +858,22 @@ final class PTPSession: @unchecked Sendable {
                                 known.insert(handle)
                                 shots += await fetchObject(cmd, handle: handle)
                             }
-                            if !fresh.isEmpty && config.liveView { cont.yield(.liveToggle) }
+                            if !fresh.isEmpty && config.liveView {
+                                if liveUsedHere && liveRequest.armed {
+                                    // 同じつながりのままではライブビューが戻らないので、つなぎ直す(写真は受け取り済み・SD の写真は消えない)
+                                    log("【ライブビュー】撮影のあとは、つなぎ直さないとライブビューが戻りません。カメラとつなぎ直します(約15秒)")
+                                    lock.lock(); endedForLive = true; lock.unlock()
+                                    do {
+                                        let r = try await transact(cmd, op: 0x1003, timeout: 3)
+                                        log("CloseSession の返事: \(codeText(r))")
+                                    } catch {
+                                        log("CloseSession の返事がありませんでした(\(error))")
+                                    }
+                                    closing = true
+                                } else {
+                                    cont.yield(.liveToggle)
+                                }
+                            }
                             known.formUnion(all)
                             onHandles(Set(all).subtracting(failedHandles))
                         }
@@ -928,6 +951,8 @@ final class PTPSession: @unchecked Sendable {
 
     private func openLive(_ cmd: PTPLink, high: Bool) async -> Bool {
         do {
+            // つなぎ直した直後は、前のライブビューの1コマ(0x80000001)が残っていて、設定の書き込みが断られることがある。先に消す
+            _ = try? await transact(cmd, op: 0x100B, params: [0x8000_0001, 0], timeout: 5)
             for (prop, value) in [(UInt16(0xD174), UInt16(1)), (UInt16(0xD173), UInt16(high ? 1 : 3))] {
                 _ = try await transact(cmd, op: 0x1014, params: [UInt32(prop)], timeout: 5)
                 let w = try await transactOut(cmd, op: 0x1016, params: [UInt32(prop)], payload: [UInt8(value & 0xFF), UInt8(value >> 8)], timeout: 5)
@@ -940,7 +965,7 @@ final class PTPSession: @unchecked Sendable {
                 onLiveStopped()
                 return false
             }
-            liveOpen = true; liveOpenHigh = high; liveTid = t; liveFails = 0
+            liveOpen = true; liveOpenHigh = high; liveTid = t; liveFails = 0; liveUsedHere = true
             liveStatAt = Date(); liveStatFrames = 0; liveStatBytes = 0; liveStatTime = 0
             log("【ライブビュー】始めました(1024×768、画質 " + (high ? "高" : "低") + ")")
             return true

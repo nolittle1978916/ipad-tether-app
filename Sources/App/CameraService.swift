@@ -63,14 +63,15 @@ final class CameraService: ObservableObject, @unchecked Sendable {
     private var liveShown = false
     private var liveWant = false
     private var liveWantHigh = true
+    private var liveArmed = true
 
-    /// 画面がライブビューを出したいか(撮影待ちの画面にいるときだけ true)
-    func setLive(_ on: Bool, high: Bool) {
-        guard on != liveWant || high != liveWantHigh else { return }
-        liveWant = on; liveWantHigh = high
+    /// 画面がライブビューを出したいか(撮影待ちの画面にいるときだけ true)。armed は設定の「ライブビューを出す」
+    func setLive(_ on: Bool, high: Bool, armed: Bool) {
+        guard on != liveWant || high != liveWantHigh || armed != liveArmed else { return }
+        liveWant = on; liveWantHigh = high; liveArmed = armed
         liveLock.lock(); liveShown = on; liveLock.unlock()
         if !on { liveImage = nil }
-        keeper?.setLive(on, high: high)
+        keeper?.setLive(on, high: high, armed: armed)
     }
 
     /// 届いた JPEG を裏で絵にする。前の1コマをまだ絵にしている途中なら、この1コマは飛ばす(遅れをためないため)
@@ -161,7 +162,7 @@ final class CameraService: ObservableObject, @unchecked Sendable {
             DispatchQueue.main.async { self?.liveStatsText = String(format: "%.1f 枚/秒・%d KB・%.0f ms", f, kb, ms) }
         }
         k.onLiveStopped = { [weak self] in DispatchQueue.main.async { self?.liveImage = nil } }
-        k.setLive(liveWant, high: liveWantHigh)
+        k.setLive(liveWant, high: liveWantHigh, armed: liveArmed)
         k.discover = { [weak self] found, gaveUp in
             DispatchQueue.main.async {
                 guard let self = self, self.isOn else { return }

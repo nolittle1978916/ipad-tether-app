@@ -101,7 +101,7 @@ final class AppModel: ObservableObject {
             let high = d.object(forKey: "liveHigh") as? Bool ?? true
             let want = enabled && self.screen == .waiting && self.incomingPreview == nil && !self.isBusy
                 && UIApplication.shared.applicationState == .active
-            self.camera.setLive(want, high: high)
+            self.camera.setLive(want, high: high, armed: enabled)
         }
     }
 

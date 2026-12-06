@@ -58,12 +58,13 @@ final class CameraKeeper: @unchecked Sendable {
     var onLiveStopped: @Sendable () -> Void = {}
     private var liveOn = false
     private var liveHigh = true
+    private var liveArmed = false
 
-    /// ライブビューを流すか・画質(true=高)。つなぎ直したあとも覚えておく
-    func setLive(_ on: Bool, high: Bool) {
+    /// ライブビューを流すか・画質(true=高)・設定でオンか。つなぎ直したあとも覚えておく
+    func setLive(_ on: Bool, high: Bool, armed: Bool) {
         queue.async {
-            self.liveOn = on; self.liveHigh = high
-            self.session?.setLive(on, high: high)
+            self.liveOn = on; self.liveHigh = high; self.liveArmed = armed
+            self.session?.setLive(on, high: high, armed: armed)
         }
     }
 
@@ -202,7 +203,7 @@ final class CameraKeeper: @unchecked Sendable {
         s.onLiveFrame = { [weak self] data in self?.onLiveFrame(data) }
         s.onLiveStats = { [weak self] f, k, m in self?.onLiveStats(f, k, m) }
         s.onLiveStopped = { [weak self] in self?.onLiveStopped() }
-        s.setLive(liveOn, high: liveHigh)
+        s.setLive(liveOn, high: liveHigh, armed: liveArmed)
         s.onPreview = { [weak self] data in
             self?.onPreview(data)
         }
@@ -225,7 +226,11 @@ final class CameraKeeper: @unchecked Sendable {
         s.onFinished = { [weak self, weak s] in
             guard let self = self else { return }
             let off = s?.endedByPowerOff ?? false
-            self.queue.async { self.sessionEnded(gen: gen, powerOff: off) }
+            let forLive = s?.endedForLiveRestart ?? false
+            self.queue.async {
+                if forLive { self.failures = 0 }   // ライブビューを戻すためのつなぎ直しは、失敗ではないので待たずに探す
+                self.sessionEnded(gen: gen, powerOff: off)
+            }
         }
         session = s
         s.start()
