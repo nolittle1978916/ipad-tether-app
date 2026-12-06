@@ -70,7 +70,9 @@ enum Kizai {
     static var sideWidth: CGFloat { v3 ? columnWidth : railWidth }
 
     /// レールの幅・ボタンの大きさ(仕様書 §3.3)
-    static let railWidth: CGFloat = 68
+    /// 12/6 NOLI さん「印刷とライブに戻るを大きめに」: 68 → 112(写真の左のはみ出し表示を小さくして作る)
+    static let railWidth: CGFloat = 112
+    static let bigButton: CGFloat = 84
     static let mainButton: CGFloat = 56
     static let subButton: CGFloat = 48
 

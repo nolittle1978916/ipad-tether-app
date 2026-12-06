@@ -7,9 +7,10 @@ import SwiftUI
 struct RailButtonStyle: ButtonStyle {
     var main = false
     var destructive = false
+    var big = false
 
     func makeBody(configuration: Configuration) -> some View {
-        RailButtonBody(configuration: configuration, main: main, destructive: destructive)
+        RailButtonBody(configuration: configuration, main: main, destructive: destructive, big: big)
     }
 }
 
@@ -17,12 +18,13 @@ private struct RailButtonBody: View {
     let configuration: ButtonStyleConfiguration
     let main: Bool
     let destructive: Bool
+    let big: Bool
     @Environment(\.isEnabled) private var isEnabled
 
     var body: some View {
-        let size = main ? Kizai.mainButton : Kizai.subButton
+        let size = big ? Kizai.bigButton : (main ? Kizai.mainButton : Kizai.subButton)
         configuration.label
-            .font(.system(size: main ? 22 : 19, weight: .semibold))
+            .font(.system(size: big ? 32 : (main ? 22 : 19), weight: .semibold))
             .foregroundStyle(main ? (isEnabled ? Kizai.accentInk : Kizai.textSecondary)
                              : (destructive ? Color(red: 0.92, green: 0.34, blue: 0.34) : (isEnabled ? Kizai.textPrimary : Kizai.textSecondary)))
             .frame(width: size, height: size)
@@ -42,6 +44,10 @@ struct RailItem: View {
     let icon: String
     var main = false
     var destructive = false
+    /// 大きいボタン(印刷・ライブに戻る)
+    var big = false
+    /// 絵の色を変える(ライブに戻るの赤い丸)
+    var tint: Color? = nil
     let action: () -> Void
     @Environment(\.isEnabled) private var isEnabled
 
@@ -65,11 +71,13 @@ struct RailItem: View {
 
     private func item(spacing: CGFloat) -> some View {
         VStack(spacing: spacing) {
-            Button(action: action) { TIcon(icon) }
-                .buttonStyle(RailButtonStyle(main: main, destructive: destructive))
+            Button(action: action) {
+                if let t = tint { TIcon(icon).foregroundStyle(isEnabled ? t : Kizai.textSecondary) } else { TIcon(icon) }
+            }
+                .buttonStyle(RailButtonStyle(main: main, destructive: destructive, big: big))
                 .accessibilityLabel(title)
             TText(title)
-                .font(.system(size: 10, weight: .semibold))
+                .font(.system(size: big ? 13 : 10, weight: .semibold))
                 .kerning(1.4)
                 .foregroundStyle(isEnabled ? Kizai.railLabel : Kizai.railLabel.opacity(0.5))
                 .lineLimit(1)
@@ -122,11 +130,12 @@ struct Rail: View {
             .frame(height: Kizai.mainButton + 18)
         } else if model.screen == .last, let p = model.shownPhoto {
             let noFilm = printer.filmLeft == 0
-            RailItem(title: noFilm ? "なし" : (model.simpleMode ? "簡易" : "印刷"), icon: "printer.fill", main: true) { model.requestPrint([p.id]) }
+            RailItem(title: noFilm ? "なし" : (model.simpleMode ? "簡易" : "印刷"), icon: "printer.fill", main: true, big: true) { model.requestPrint([p.id]) }
                 .disabled(noFilm || printer.isRunning)
             // 切り抜きは印刷の確認画面へ移した(0.21.3(45) NOLI さん「印刷を一度押した後に出して」)
+            // 12/6 NOLI さん: 「待機」を「ライブに戻る」にして、印刷と同じ大きさに
+            RailItem(title: "ライブに戻る", icon: "circle.fill", big: true, tint: Color(red: 0.92, green: 0.24, blue: 0.24)) { model.backToWaiting() }
             RailItem(title: "一覧", icon: "square.grid.2x2") { model.showBrowser = true }
-            RailItem(title: "待機", icon: "camera") { model.backToWaiting() }
         } else {
             RailItem(title: "一覧", icon: "square.grid.2x2") { model.showBrowser = true }
                 .disabled(model.store.photos.isEmpty)

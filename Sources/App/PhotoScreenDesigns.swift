@@ -205,16 +205,25 @@ struct IncomingPreviewScreen: View {
 
 struct PhotoScreen: View {
     @EnvironmentObject var model: AppModel
+    @Environment(\.railLeft) private var railLeft
     let photo: StoredPhoto
 
     var body: some View {
         // 縦で撮った写真は横に倒して、横で撮った写真と同じ大きさで出す(写真の上が画面の左。NOLI さん、2026-12-03)
         GeometryReader { area in
             let stand = photo.height > photo.width
+            // 12/6: 列を広げた分、印刷される所(点線)の大きさは変えずに列から離れる側へずらす(はみ出しの表示が小さくなる)
+            let c = photo.effectiveCrop
+            let cropAspect = (c.w * Double(photo.width)) / max(c.h * Double(photo.height), 1)
+            let aspect = CGFloat(stand ? 1 / max(cropAspect, 0.01) : cropAspect)
+            let cw = min(area.size.width, area.size.height * aspect)
+            let free = (area.size.width - cw) / 2
+            let shift = max(-free, min(0, free - Kizai.railWidth))
             PhotoImage(photo: photo, url: model.store.url(for: photo), maxPixel: 2400, focusCrop: true)
                 .frame(width: stand ? area.size.height : area.size.width, height: stand ? area.size.width : area.size.height)
                 .rotationEffect(.degrees(stand ? -90 : 0))
                 .frame(width: area.size.width, height: area.size.height)
+                .offset(x: railLeft ? -shift : shift)
         }
         .clipped()
         .background(Color.black)
