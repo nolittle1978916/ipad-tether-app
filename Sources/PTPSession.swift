@@ -293,15 +293,31 @@ final class PTPSession: @unchecked Sendable {
     /// 写真を受け取れなかったとき(3回試してもだめだったとき)。画面で知らせる
     var onTransferFailed: @Sendable (String) -> Void = { _ in }
 
-    /// 受け取りに失敗した写真を覚える(あとで受け取り直す)。3回目なら知らせる
+    /// 次に受け取り直してよい時刻(番号ごと)。カメラが記録中などで続けて失敗しないよう、間をあける
+    private var failNextTry: [UInt32: Date] = [:]
+
+    /// 受け取りに失敗した写真を覚える(2秒後・5秒後に受け取り直す)。3回目ならあきらめて知らせる
     private func markFailed(_ handle: UInt32, _ why: String) {
-        failedHandles.insert(handle)
         let n = (failTries[handle] ?? 0) + 1
         failTries[handle] = n
-        if n == 3 {
-            log("写真(番号 \(handle))を3回受け取れませんでした: \(why)")
+        if n >= 3 {
+            // あきらめた写真は「受け取り直す」から外し、一覧の知らせに入れる
+            // (つなぎ直すたびに受け取り直して、同じ知らせを何度も出さないため)
+            failedHandles.remove(handle)
+            failNextTry[handle] = nil
+            log("写真(番号 \(handle))を3回受け取れませんでした。あきらめます: \(why)")
             onTransferFailed(why)
+        } else {
+            failedHandles.insert(handle)
+            failNextTry[handle] = Date().addingTimeInterval(n == 1 ? 2 : 5)
+            log("写真(番号 \(handle))を受け取れませんでした(\(n) 回目)。\(n == 1 ? 2 : 5) 秒後に受け取り直します: \(why)")
         }
+    }
+
+    /// 受け取り直す時刻が来た写真があるか
+    private var retryDue: Bool {
+        let now = Date()
+        return failedHandles.contains { (failNextTry[$0] ?? .distantPast) <= now }
     }
     /// 撮影待ちの間だけ使える、待ち行列の入口(会話を終える頼みを入れるため)
     private var loopCont: AsyncStream<LoopItem>.Continuation?
@@ -705,7 +721,22 @@ final class PTPSession: @unchecked Sendable {
             do {
                 let st = try await transact(cmd, op: 0x1004)
                 log("GetStorageIDs の返事: \(codeText(st))")
-                let h = try await transact(cmd, op: 0x1007, params: [0xFFFF_FFFF, 0, 0])
+                // 12/6 点検: つないだ直後はカメラが忙しいことがあるので、少し待って3回まで読む
+                var h = try await transact(cmd, op: 0x1007, params: [0xFFFF_FFFF, 0, 0])
+                var listTries = 1
+                while h.code != 0x2001 && listTries < 3 && !isStopped {
+                    log("GetObjectHandles の返事: \(codeText(h))。\(listTries) 秒待って、もう一度読みます")
+                    try await Task.sleep(nanoseconds: UInt64(listTries) * 1_000_000_000)
+                    h = try await transact(cmd, op: 0x1007, params: [0xFFFF_FFFF, 0, 0])
+                    listTries += 1
+                }
+                if h.code == 0x2019 && config.powerOffOnBusy {
+                    // 撮影を待つ間と同じく、「使用中」が続くのは電源オフの合図とみなす(すぐつなぎ直さず、少し休む)
+                    log("【電源オフの合図】写真の一覧の返事が「使用中(0x2019)」のままでした。カメラの電源が切られたとみなします")
+                    lock.lock(); powerOffSeen = true; lock.unlock()
+                    _ = try? await transact(cmd, op: 0x1003, timeout: 3)
+                    throw PTPError.closed("カメラの電源が切られました")
+                }
                 if h.code == 0x2001 {
                     var r = ByteReader(h.data)
                     let handles = try r.u32Array()
@@ -861,7 +892,8 @@ final class PTPSession: @unchecked Sendable {
                     }
                     guard pollOK, !powerOff else { break }
                     if fujiChanged { listBurst = max(5, Int((10 / max(config.pollSeconds, 0.1)).rounded())) }  // 変化のあと約10秒は一覧を読む
-                    if config.listOnlyOnChange && fujiEventsOn && listBurst <= 0 {
+                    // 受け取り直す時刻が来た写真があるときは、変化がなくても一覧を読む
+                    if config.listOnlyOnChange && fujiEventsOn && listBurst <= 0 && !retryDue {
                         if !listSkipNoted {
                             listSkipNoted = true
                             log("【試し】写真の一覧は、カメラの変化(0xD212)が出たときだけ読みます")
@@ -891,7 +923,8 @@ final class PTPSession: @unchecked Sendable {
                             let all = try r.u32Array().filter { $0 != 0x8000_0001 }
                             beatHandles = all.count
                             // 12/6 点検: 受け取りに失敗した写真は、3回まで受け取り直す
-                            let retry = all.filter { failedHandles.contains($0) && (failTries[$0] ?? 0) < 3 }
+                            let now = Date()
+                            let retry = all.filter { failedHandles.contains($0) && (failNextTry[$0] ?? .distantPast) <= now }
                             let fresh = (all.filter { !known.contains($0) } + retry).sorted()
                             // 写真の受け取りを速くするため、受け取る間はライブビューを止める(Wi-Fi を取り合わないように)
                             for handle in fresh {
@@ -1395,7 +1428,7 @@ final class PTPSession: @unchecked Sendable {
             log(String(format: "★★★ 写真を受け取りました: %d KB、%.1f 秒、%.1f MB/秒", kb, sec, Double(gr.data.count) / 1_048_576 / sec))
             if gr.data.count >= 2 && gr.data[0] == 0xFF && gr.data[1] == 0xD8 {
                 if !key.isEmpty { onReceivedKey(key) }
-                failedHandles.remove(handle); failTries[handle] = nil
+                failedHandles.remove(handle); failTries[handle] = nil; failNextTry[handle] = nil
                 onImage(Data(gr.data), "\(o.filename)  \(o.width)×\(o.height)  \(kb) KB  受信 \(String(format: "%.1f", sec)) 秒")
                 await freeFromQueue(cmd, handle: handle, name: o.filename)
                 return 1

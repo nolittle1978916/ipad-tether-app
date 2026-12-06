@@ -126,6 +126,10 @@ final class FakePrinter: LPTransport {
     var neverFinish = false
     /// 印刷の実行に返事をしたあと、切れる(印刷後に電源が切れた・電池が切れた)
     var disconnectAfterPrint = false
+    /// 印刷の実行を断る
+    var rejectPrint = false
+    /// 印刷中の状態の問い合わせに、この回数だけ返事をしない(返事が遅れた)
+    var silentStatusPolls = 0
 
     // 記録
     private(set) var received: [LPFrame] = []
@@ -208,7 +212,9 @@ final class FakePrinter: LPTransport {
             switch p.first ?? 0 {
             case 0: reply(f.op, hex("000002580320024b0004b00001000000"))
             case 1: reply(f.op, hex("000103640010"))
-            case 2: reply(f.op, statusPayload())
+            case 2:
+                if state == 2 && silentStatusPolls > 0 { silentStatusPolls -= 1; return }
+                reply(f.op, statusPayload())
             default: reply(f.op, hex("00030000000400000001"))
             }
         case LPOp.extra:
@@ -246,6 +252,7 @@ final class FakePrinter: LPTransport {
             reply(f.op, [0x00])
         case LPOp.printNow:
             gotPrint = true
+            if rejectPrint { reply(f.op, [0x01, 0x10]); return }
             if state == 1 { state = 2; printPolls = 0 }
             reply(f.op, [0x00, 0x10])
             if disconnectAfterPrint {
@@ -745,6 +752,7 @@ expectError("途中でつながりが切れる", "disconnected") {
 do {   // 印刷の実行のあとで切れても、失敗とは言わない(写真は出ているかもしれない。二重に印刷させない)
     let fake = FakePrinter()
     fake.disconnectAfterPrint = true
+    fake.neverFinish = true   // 切れるより先に印刷が終わってしまわないように(時間の取り合いをなくす)
     let (client, _) = makeClient(fake)
     client.options.finishTimeout = 2
     var before = false
@@ -752,9 +760,36 @@ do {   // 印刷の実行のあとで切れても、失敗とは言わない(写
     do {
         let r = try client.run(.print(jpeg: simpleBytes, design: false))
         check(r.sentPrintCommand && !r.finishedPrinting, "印刷の実行のあとで切れたら、エラーにせず「印刷されたか分からない」で返す")
+        check(r.summary.contains("切れました"), "切れたときは「切れた」と書く(実際: \(r.summary))")
+        check(r.filmAfter == -1, "減りを確かめられないときは、フィルム残りを「分からない」にする")
         check(before, "印刷の実行を送る直前に知らせる")
     } catch {
         check(false, "印刷の実行のあとで切れたら、エラーにせず返す(実際: \(error))")
+    }
+}
+do {   // 印刷中に状態の返事が1回遅れても、つながっていれば読み続けて、終わりを確かめる
+    let fake = FakePrinter()
+    fake.silentStatusPolls = 1
+    let (client, _) = makeClient(fake)
+    client.options.replyTimeout = 0.3
+    do {
+        let r = try client.run(.print(jpeg: simpleBytes, design: false))
+        check(r.finishedPrinting && r.filmAfter == 5, "状態の返事が1回遅れても、読み続けて印刷の終わりを確かめる(実際: \(r.summary))")
+    } catch {
+        check(false, "状態の返事が1回遅れても、エラーにしない(実際: \(error))")
+    }
+}
+do {   // プリンターが印刷の実行を断ったら、印刷されていないとして知らせる
+    let fake = FakePrinter()
+    fake.rejectPrint = true
+    let (client, _) = makeClient(fake)
+    var refused = false
+    client.onPrintCommandRefused = { refused = true }
+    do {
+        _ = try client.run(.print(jpeg: simpleBytes, design: false))
+        check(false, "印刷の実行を断られたら、エラーにする")
+    } catch {
+        check(refused, "印刷の実行を断られたことを知らせる(実際: \(error))")
     }
 }
 expectError("印刷中に「止める」", "disconnected") {

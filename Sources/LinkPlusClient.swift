@@ -66,6 +66,8 @@ final class LinkPlusClient: @unchecked Sendable {
     var onLog: (String) -> Void
     /// 印刷の実行を送る直前(ここから先で失敗すると、フィルムを使ったかどうか分からない)
     var onBeforePrintCommand: () -> Void = {}
+    /// プリンターが印刷の実行を断ったとき(印刷はされていない)
+    var onPrintCommandRefused: () -> Void = {}
     var onProgress: ((Int, Int) -> Void)?
 
     private let transport: LPTransport
@@ -316,17 +318,26 @@ final class LinkPlusClient: @unchecked Sendable {
         }
 
         // 印刷の実行
+        // すでに切れていれば、印刷の実行は送られない(フィルムは使っていない)。知らせる前に投げる
+        lock.lock()
+        let lostBefore = abortReason
+        lock.unlock()
+        if let r = lostBefore { throw LPError.disconnected(r) }
         onBeforePrintCommand()
         let printReply = try request(LPOp.printNow, [], timeout: options.replyTimeout)
-        result.sentPrintCommand = true
         guard printReply.payload.first == 0 else {
+            // プリンターが断った: 印刷はされていない(推測: 返事の先頭が 00 以外は「受け付けない」)
+            onPrintCommandRefused()
             throw LPError.printer("印刷の実行が受け付けられませんでした: " + LPCodec.hex(printReply.payload))
         }
+        result.sentPrintCommand = true
         onLog("印刷を実行しました [\(since())]。終わるまで状態を見ます(最大 \(Int(options.finishTimeout)) 秒)")
 
         let printStart = Date()
         var lastTail = ""
         var last = afterEnd
+        var lostAfterPrint = false
+        var statusMisses = 0
         while Date().timeIntervalSince(printStart) < options.finishTimeout {
             Thread.sleep(forTimeInterval: options.pollInterval)
             // 印刷の実行を送ったあとでつながりが切れても、失敗とは言えない(写真は出ているかもしれない)。
@@ -335,8 +346,15 @@ final class LinkPlusClient: @unchecked Sendable {
             do { st = try readStatus(quiet: true) } catch {
                 // 「止める」が押されたときは、これまでどおり止めたこととして投げる
                 if isAborted { throw error }
-                onLog("印刷の実行のあと、状態を読めなくなりました(\(error))。印刷されたかは分かりません")
-                break
+                if case LPError.disconnected = error {
+                    onLog("印刷の実行のあと、つながりが切れました(\(error))。印刷されたかは分かりません")
+                    lostAfterPrint = true
+                    break
+                }
+                // 返事が遅れた・読めなかっただけなら、時間いっぱいまで読み続ける
+                statusMisses += 1
+                if statusMisses <= 3 { onLog("印刷中の状態を読めませんでした(\(error))。読み続けます") }
+                continue
             }
             last = st
             let tail = LPCodec.hex(st.tail)
@@ -350,9 +368,12 @@ final class LinkPlusClient: @unchecked Sendable {
                 break
             }
         }
-        result.filmAfter = last.photosLeft
+        // 減りを確かめられなかったときは、印刷前の数のままかもしれないので、残りは「分からない」(-1)にする
+        result.filmAfter = result.finishedPrinting ? last.photosLeft : -1
         if result.finishedPrinting {
             result.summary = "印刷が終わりました(フィルム残り \(result.filmBefore) → \(result.filmAfter) 枚)。フィルムが出てきます"
+        } else if lostAfterPrint {
+            result.summary = "印刷を実行しましたが、そのあとプリンターとのつながりが切れました(印刷されたかどうかは、プリンターを見て確かめてください)"
         } else {
             result.summary = "印刷を実行しましたが、\(Int(options.finishTimeout)) 秒のうちに、フィルムの減りを確認できませんでした(印刷されたかどうかは、プリンターを見て確かめてください)"
         }

@@ -133,7 +133,8 @@ final class CameraService: ObservableObject, @unchecked Sendable {
             }
             DispatchQueue.main.async {
                 self.liveLock.lock(); self.liveBusy = false; let shown = self.liveShown; self.liveLock.unlock()
-                if shown, let img = img { self.liveImage = img }
+                // 切れたあとに遅れて届いた絵は出さない(古いライブの絵が戻らないように)
+                if shown, self.state == .connected, let img = img { self.liveImage = img }
             }
         }
     }

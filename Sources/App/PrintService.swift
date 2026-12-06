@@ -204,6 +204,7 @@ final class PrintService: ObservableObject, @unchecked Sendable {
             self.ble = ble
             var connected = false
             var commandMaybeSent = false
+            var printRefused = false
             do {
                 try ble.connect(timeout: 40)
                 connected = true
@@ -217,6 +218,11 @@ final class PrintService: ObservableObject, @unchecked Sendable {
                 client.onBeforePrintCommand = { [weak self] in
                     commandMaybeSent = true
                     self?.setFailedBeforePrint(false)
+                }
+                // プリンターが印刷の実行を断ったときは、印刷されていない(フィルムは使っていない)
+                client.onPrintCommandRefused = {
+                    commandMaybeSent = false
+                    printRefused = true
                 }
                 self.client = client
                 set(.sending(0), "画像を送っています(\(i + 1) / \(jobs.count) 枚目)")
@@ -252,6 +258,13 @@ final class PrintService: ObservableObject, @unchecked Sendable {
                     setFailHint("Link+ の電源が入っているか、iPad の Bluetooth がオンか、iPhone の公式アプリがつないでいないかを確かめてください。もう一度印刷するときは、写真を選び直してください。")
                 } else if commandMaybeSent {
                     setFailHint("印刷の途中でつながりが切れました。プリンターから写真が出てきたかを確かめてください。出ていなければ、写真を選び直して印刷してください。", unknown: true)
+                } else if case LPError.refused(let why) = error, why.contains("フィルム") {
+                    // 12/6 点検: フィルムが 0 枚のときは、送る前に refused で止まる
+                    setFailHint("フィルムがありません。新しいフィルムを入れてから、写真を選び直して印刷してください。")
+                } else if case LPError.refused = error {
+                    setFailHint("この写真は、印刷用の画像にできませんでした。別の写真で試してください。")
+                } else if printRefused {
+                    setFailHint("プリンターが印刷を受け付けませんでした。フィルムのふたが閉まっているかを確かめ、Link+ の電源を入れ直してから、写真を選び直して印刷してください。")
                 } else if case LPError.printer(let why) = error, why.contains("フィルム") {
                     setFailHint("フィルムを確かめてください。もう一度印刷するときは、写真を選び直してください。")
                 } else {

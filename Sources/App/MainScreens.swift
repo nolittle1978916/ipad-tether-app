@@ -134,7 +134,7 @@ struct RootContent: View {
             Button("やめる", role: .cancel) {}
             Button("切る", role: .destructive) { camera.stop() }
         } message: {
-            Text("切ると、カメラからの受信は止まります。もう一度つなぐには、右のレールの「接続」を押します。")
+            Text("切ると、カメラからの受信は止まります。もう一度つなぐには、ボタンの列の「接続」を押します。")
         }
         .sheet(item: $model.cropTarget) { p in
             CropView(photo: p)
