@@ -205,6 +205,8 @@ final class PTPSession: @unchecked Sendable {
     var onLiveStats: @Sendable (_ fps: Double, _ kb: Int, _ ms: Double) -> Void = { _, _, _ in }
     /// ライブビューが止まった(写真の受け取り・設定の切りかえ・失敗など)
     var onLiveStopped: @Sendable () -> Void = {}
+    /// カメラの向き(0xD236。1=横、2=縦でシャッターが上、4=縦でシャッターが下。12/6 PC での解析)。変わったときだけ
+    var onCameraOrientation: @Sendable (UInt16) -> Void = { _ in }
 
     // 本番のライブビュー(0.21.4)。liveWanted/liveHigh は外から(lock)、それ以外は撮影待ちの会話の中だけで使う
     private var liveWanted = false
@@ -221,6 +223,10 @@ final class PTPSession: @unchecked Sendable {
     private var liveStatFrames = 0
     private var liveStatBytes = 0
     private var liveStatTime = 0.0
+    /// カメラの向きを読みに行く時刻・最後に読んだ値・読めるか(断られたらやめる)
+    private var orientNextRead = Date.distantPast
+    private var orientLast: UInt16 = 0
+    private var orientOK = true
 
     /// ライブビューを流すか・画質(true=高)を決める。撮影待ちに入る前でも呼んでよい
     func setLive(_ on: Bool, high: Bool, armed: Bool) {
@@ -991,6 +997,20 @@ final class PTPSession: @unchecked Sendable {
         if liveFails >= 3 { log("【ライブビュー】映像が戻りました") }
         liveFails = 0
         onLiveFrame(Data(g.data))
+        // カメラを縦に構えたかを、2 秒おきに読む(変化の通知 0xD212 には出ないため。映像の合間に読んでよい、PC での解析)
+        if orientOK && Date() >= orientNextRead {
+            orientNextRead = Date().addingTimeInterval(2)
+            if let v = try await readU16Prop(cmd, 0xD236) {
+                if v != orientLast {
+                    orientLast = v
+                    log("【ライブビュー】カメラの向き: " + (v == 1 ? "横" : v == 2 ? "縦(シャッターが上)" : v == 4 ? "縦(シャッターが下)" : "その他(\(v))"))
+                    onCameraOrientation(v)
+                }
+            } else {
+                orientOK = false
+                log("【ライブビュー】カメラの向き(0xD236)は読めませんでした。映像は横のまま出します")
+            }
+        }
         liveStatFrames += 1
         liveStatBytes += g.data.count
         liveStatTime += Date().timeIntervalSince(t0)

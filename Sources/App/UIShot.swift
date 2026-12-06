@@ -78,6 +78,16 @@ enum UIShotFlag {
                 UIColor(red: 0.9, green: 0.75, blue: 0.62, alpha: 1).setFill(); ctx.cgContext.fillEllipse(in: CGRect(x: 470, y: 200, width: 90, height: 100))
             }
             if let cg = im.cgImage { model.camera.debugSetLive(cg.cropping(to: CGRect(x: 0, y: 43, width: 1024, height: 682)) ?? cg) }
+        case "live-vertical":
+            // カメラを縦(シャッターが上)に構えたときの映像の仮の絵: 映像の中では空が右、人は横に寝ている(1024×682)
+            let r = UIGraphicsImageRenderer(size: CGSize(width: 1024, height: 682), format: { let f = UIGraphicsImageRendererFormat(); f.scale = 1; return f }())
+            let im = r.image { ctx in
+                UIColor(red: 0.3, green: 0.45, blue: 0.25, alpha: 1).setFill(); ctx.fill(CGRect(x: 0, y: 0, width: 1024, height: 682))
+                UIColor(red: 0.5, green: 0.7, blue: 0.9, alpha: 1).setFill(); ctx.fill(CGRect(x: 600, y: 0, width: 424, height: 682))
+                UIColor(red: 0.8, green: 0.25, blue: 0.28, alpha: 1).setFill(); ctx.fill(CGRect(x: 300, y: 276, width: 330, height: 130))
+                UIColor(red: 0.9, green: 0.75, blue: 0.62, alpha: 1).setFill(); ctx.cgContext.fillEllipse(in: CGRect(x: 630, y: 296, width: 100, height: 90))
+            }
+            if let cg = im.cgImage { model.camera.debugSetLive(cg, turn: CameraService.turnAngle(for: 2)) }
         case "last-portrait-photo":
             if ids.count >= 2 { model.show(ids[ids.count - 2]) }
         case "browser":

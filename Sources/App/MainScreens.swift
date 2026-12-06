@@ -190,7 +190,7 @@ private struct WaitingContent: View {
         // iPad 縦向きのときも、並びは横向きのまま、文字だけ縦書きにする(写真の画面と同じ。NOLI さん、2026-12-03)
         // 0.21.4: ライブビューが来ていれば、撮影待ちの画面をライブビューにする(NOLI さん 12/6「案A」)
         if let img = camera.liveImage {
-            LiveViewPane(image: img)
+            LiveViewPane(image: img, turn: camera.liveTurn)
         } else {
             scroll
                 .background(Kizai.bgBase)
@@ -368,33 +368,51 @@ extension View {
 
 
 /// 撮影待ちの画面のライブビュー(1024×768)。印刷される所(チェキの形)を点線で出し、外は少し暗くする
+/// 向き(12/6 NOLI さん): 写真の画面(PhotoScreen)と同じ決まりで回す。
+/// - カメラ横: iPad 横はそのまま、iPad 縦は上が画面の左
+/// - カメラ縦(turn が ±90): まず映像をまっすぐにしてから、縦で撮った写真と同じに出す(iPad 縦は上が画面の上、iPad 横は上が画面の左)
 struct LiveViewPane: View {
     let image: CGImage
+    /// 映像をまっすぐにする角度(CameraService.liveTurn)
+    var turn: Int = 0
     @Environment(\.turned) private var turned
 
     var body: some View {
         GeometryReader { g in
+            let stand = turn != 0
             let iw = CGFloat(image.width), ih = CGFloat(image.height)
-            let scale = min(g.size.width / iw, g.size.height / ih)
-            let w = iw * scale, h = ih * scale
-            let c = CropMath.defaultCrop(width: image.width, height: image.height)
+            // まっすぐにしたあとの映像の縦横
+            let uw = stand ? ih : iw, uh = stand ? iw : ih
+            // 縦の映像は横に倒して出すので、入れる場所の縦横も入れかえて考える
+            let aw = stand ? g.size.height : g.size.width, ah = stand ? g.size.width : g.size.height
+            let scale = min(aw / uw, ah / uh)
+            let w = uw * scale, h = uh * scale
+            let c = CropMath.defaultCrop(width: Int(uw), height: Int(uh))
             let box = CGRect(x: CGFloat(c.x) * w, y: CGFloat(c.y) * h, width: CGFloat(c.w) * w, height: CGFloat(c.h) * h)
+            let outer: Double = stand ? -90 : (turned ? 180 : 0)
+            // 画面の上での映像の大きさ(「ライブ」の札を映像の左上に置くため)
+            let sw = stand ? h : w, sh = stand ? w : h
             ZStack(alignment: .topLeading) {
-                Image(decorative: image, scale: 1)
-                    .resizable()
-                    .interpolation(.medium)
-                    .frame(width: w, height: h)
-                    // 12/6 NOLI さん「縦にしたときの表示をさかさまに」: iPad 縦向きでは映像の上が画面の左に来るように
-                    .rotationEffect(.degrees(turned ? 180 : 0))
-                Path { p in
-                    p.addRect(CGRect(x: 0, y: 0, width: w, height: h))
-                    p.addRect(box)
+                ZStack(alignment: .topLeading) {
+                    Image(decorative: image, scale: 1)
+                        .resizable()
+                        .interpolation(.medium)
+                        .frame(width: iw * scale, height: ih * scale)
+                        .rotationEffect(.degrees(Double(turn)))
+                        .frame(width: w, height: h)
+                    Path { p in
+                        p.addRect(CGRect(x: 0, y: 0, width: w, height: h))
+                        p.addRect(box)
+                    }
+                    .fill(Color.black.opacity(0.45), style: FillStyle(eoFill: true))
+                    Rectangle()
+                        .stroke(Kizai.amber, style: StrokeStyle(lineWidth: 2, dash: [10, 8]))
+                        .frame(width: box.width, height: box.height)
+                        .offset(x: box.minX, y: box.minY)
                 }
-                .fill(Color.black.opacity(0.45), style: FillStyle(eoFill: true))
-                Rectangle()
-                    .stroke(Kizai.amber, style: StrokeStyle(lineWidth: 2, dash: [10, 8]))
-                    .frame(width: box.width, height: box.height)
-                    .offset(x: box.minX, y: box.minY)
+                .frame(width: w, height: h)
+                .rotationEffect(.degrees(outer))
+                .frame(width: g.size.width, height: g.size.height)
                 HStack(spacing: 6) {
                     Circle().fill(Color.red).frame(width: 9, height: 9)
                     TText("ライブ")
@@ -404,8 +422,8 @@ struct LiveViewPane: View {
                 .padding(.horizontal, 10).padding(.vertical, 5)
                 .background(Capsule().fill(Color.black.opacity(0.55)))
                 .padding(14)
+                .offset(x: max(0, (g.size.width - sw) / 2), y: max(0, (g.size.height - sh) / 2))
             }
-            .frame(width: w, height: h)
             .frame(width: g.size.width, height: g.size.height)
         }
         .background(Color.black)

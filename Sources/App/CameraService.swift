@@ -57,6 +57,37 @@ final class CameraService: ObservableObject, @unchecked Sendable {
     @Published private(set) var liveImage: CGImage?
     /// ライブビューの様子(例「26.1 枚/秒・160 KB・38 ms」)
     @Published private(set) var liveStatsText = ""
+    /// ライブビューの映像を、まっすぐ(上が上)にするために回す角度(0 / 90 / -90 度、時計回りが +)。
+    /// カメラを縦に構えたとき(0xD236 が 2 か 4)だけ 0 以外(12/6 NOLI さん「縦に撮ったら上を上に」)
+    @Published private(set) var liveTurn = 0
+    private var camOrient: UInt16 = 1
+
+    /// 0xD236 の値 → 回す角度。写真の向き(EXIF)と見比べて覚えた値があればそれを使う。
+    /// 覚える前の決め方(推測): シャッター(右手側)を上にすると、映像の右が空になるので左へ 90 度回す
+    static func turnAngle(for v: UInt16) -> Int {
+        guard v == 2 || v == 4 else { return 0 }
+        if let a = UserDefaults.standard.object(forKey: "liveTurn\(v)") as? Int, a == 90 || a == -90 { return a }
+        return v == 2 ? -90 : 90
+    }
+
+    private func setCamOrient(_ v: UInt16) {
+        camOrient = v
+        liveTurn = CameraService.turnAngle(for: v)
+    }
+
+    /// 縦に構えて撮った写真が届いたら、写真に書かれた向き(EXIF 6=右へ90度、8=左へ90度回すとまっすぐ)で、回す向きを覚え直す
+    private func learnTurn(from jpeg: Data) {
+        guard camOrient == 2 || camOrient == 4,
+              let src = CGImageSourceCreateWithData(jpeg as CFData, nil),
+              let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any],
+              let o = props[kCGImagePropertyOrientation] as? Int, o == 6 || o == 8 else { return }
+        let a = o == 6 ? 90 : -90
+        let other: UInt16 = camOrient == 2 ? 4 : 2
+        if CameraService.turnAngle(for: camOrient) != a { add("【ライブビュー】縦に構えたときの回す向きを、写真の向きに合わせて直しました") }
+        UserDefaults.standard.set(a, forKey: "liveTurn\(camOrient)")
+        UserDefaults.standard.set(-a, forKey: "liveTurn\(other)")
+        liveTurn = a
+    }
     private let liveDecode = DispatchQueue(label: "liveDecode", qos: .userInteractive)
     private let liveLock = NSLock()
     private var liveBusy = false
@@ -101,7 +132,7 @@ final class CameraService: ObservableObject, @unchecked Sendable {
     #if DEBUG
     /// 画面の写し(クラウドの iPad で画面を確かめる)専用: 状態だけを決める
     func debugSet(state: State, on: Bool) { self.state = state; self.isOn = on }
-    func debugSetLive(_ img: CGImage) { liveImage = img; liveStatsText = "26.0 枚/秒・160 KB・38 ms" }
+    func debugSetLive(_ img: CGImage, turn: Int = 0) { liveImage = img; liveTurn = turn; liveStatsText = "26.0 枚/秒・160 KB・38 ms" }
     #endif
 
     /// 写真が届いたとき(メインスレッドで呼ぶ)
@@ -162,6 +193,7 @@ final class CameraService: ObservableObject, @unchecked Sendable {
             DispatchQueue.main.async { self?.liveStatsText = String(format: "%.1f 枚/秒・%d KB・%.0f ms", f, kb, ms) }
         }
         k.onLiveStopped = { [weak self] in DispatchQueue.main.async { self?.liveImage = nil } }
+        k.onCameraOrientation = { [weak self] v in DispatchQueue.main.async { self?.setCamOrient(v) } }
         k.setLive(liveWant, high: liveWantHigh, armed: liveArmed)
         k.discover = { [weak self] found, gaveUp in
             DispatchQueue.main.async {
@@ -206,6 +238,7 @@ final class CameraService: ObservableObject, @unchecked Sendable {
             DispatchQueue.main.async {
                 guard let self = self else { return }
                 self.add("写真を受け取りました: " + note)
+                self.learnTurn(from: data)
                 self.onPhoto(data)
             }
         }
