@@ -167,8 +167,12 @@ final class PrintService: ObservableObject, @unchecked Sendable {
     /// 終わった・失敗した画面を閉じる
     func dismiss() {
         guard !isRunning else { return }
+        let unknown: Bool
+        if case .failed = phase { unknown = resultUnknown } else { unknown = false }
         phase = .idle
         message = ""
+        // 印刷されたか分からなかったときは、フィルムの残りを読み直す(印刷前の古い枚数のままにしない)
+        if unknown { refreshInfo(timeout: 10) }
     }
 
     func copyLog() {

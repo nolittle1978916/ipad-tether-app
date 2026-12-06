@@ -306,7 +306,12 @@ struct PrintProgressView: View {
                 Text(printer.message)
                     .font(.title3)
                     .multilineTextAlignment(.center)
-                if let left = printer.filmLeft {
+                if printer.resultUnknown, case .failed = printer.phase {
+                    // 12/6 点検: 印刷されたか分からないときは、印刷前の古い枚数を出さない(閉じると読み直す)
+                    Text("フィルムの残り: 確かめられませんでした")
+                        .font(.headline)
+                        .foregroundStyle(.secondary)
+                } else if let left = printer.filmLeft {
                     Text("フィルムの残り: \(left) 枚")
                         .font(.headline)
                         .foregroundStyle(left <= 1 ? .orange : .secondary)
