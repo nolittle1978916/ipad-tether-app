@@ -85,6 +85,12 @@ enum UIShotFlag {
             model.showBrowser = true
         case "crop":
             model.cropTarget = model.store.photos.last
+        case "crop-portrait":
+            // 縦で撮った写真の切り抜き(向きの確認用)
+            if ids.count >= 2 { model.cropTarget = model.store.photos.first(where: { $0.id == ids[ids.count - 2] }) }
+        case "confirm-portrait":
+            // 縦で撮った写真の印刷の確認(向きの確認用)
+            if ids.count >= 2 { model.pendingPrint = [ids[ids.count - 2]]; model.showConfirm = true }
         case "confirm1":
             model.pendingPrint = Array(ids.suffix(1)); model.showConfirm = true
         case "confirm-tone":
