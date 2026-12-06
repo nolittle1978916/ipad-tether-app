@@ -180,6 +180,7 @@ struct LibraryNoteBadge: View {
 
 struct IncomingPreviewScreen: View {
     @EnvironmentObject var model: AppModel
+    @Environment(\.turned) private var turned
     let image: UIImage
 
     var body: some View {
@@ -190,7 +191,7 @@ struct IncomingPreviewScreen: View {
                 .interpolation(.medium)
                 .scaledToFit()
                 .frame(width: stand ? area.size.height : area.size.width, height: stand ? area.size.width : area.size.height)
-                .rotationEffect(.degrees(stand ? -90 : 0))
+                .rotationEffect(.degrees((stand ? -90 : 0) + (turned ? 180 : 0)))
                 .frame(width: area.size.width, height: area.size.height)
         }
         .clipped()
@@ -206,6 +207,7 @@ struct IncomingPreviewScreen: View {
 struct PhotoScreen: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.railLeft) private var railLeft
+    @Environment(\.turned) private var turned
     let photo: StoredPhoto
 
     var body: some View {
@@ -221,7 +223,8 @@ struct PhotoScreen: View {
             let shift = max(-free, min(0, free - Kizai.railWidth))
             PhotoImage(photo: photo, url: model.store.url(for: photo), maxPixel: 2400, focusCrop: true)
                 .frame(width: stand ? area.size.height : area.size.width, height: stand ? area.size.width : area.size.height)
-                .rotationEffect(.degrees(stand ? -90 : 0))
+                // 12/6 NOLI さん: iPad 縦向きでは、写真の上が画面の左に来るように(ライブビューと同じ向き)
+                .rotationEffect(.degrees((stand ? -90 : 0) + (turned ? 180 : 0)))
                 .frame(width: area.size.width, height: area.size.height)
                 .offset(x: railLeft ? -shift : shift)
         }

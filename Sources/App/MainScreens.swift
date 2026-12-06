@@ -370,6 +370,7 @@ extension View {
 /// 撮影待ちの画面のライブビュー(1024×768)。印刷される所(チェキの形)を点線で出し、外は少し暗くする
 struct LiveViewPane: View {
     let image: CGImage
+    @Environment(\.turned) private var turned
 
     var body: some View {
         GeometryReader { g in
@@ -383,6 +384,8 @@ struct LiveViewPane: View {
                     .resizable()
                     .interpolation(.medium)
                     .frame(width: w, height: h)
+                    // 12/6 NOLI さん「縦にしたときの表示をさかさまに」: iPad 縦向きでは映像の上が画面の左に来るように
+                    .rotationEffect(.degrees(turned ? 180 : 0))
                 Path { p in
                     p.addRect(CGRect(x: 0, y: 0, width: w, height: h))
                     p.addRect(box)
