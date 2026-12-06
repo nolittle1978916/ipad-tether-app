@@ -80,7 +80,7 @@ final class LinkPlusClient: @unchecked Sendable {
         self.options = options
         self.onLog = onLog
         transport.onReceive = { [weak self] bytes in self?.receive(bytes) }
-        transport.onDisconnect = { [weak self] why in self?.abort(why) }
+        transport.onDisconnect = { [weak self] why in self?.connectionLost(why) }
     }
 
     // MARK: 受け取り
@@ -93,7 +93,21 @@ final class LinkPlusClient: @unchecked Sendable {
         for _ in frames { sem.signal() }
     }
 
+    /// 「止める」が押されたか(つながりが切れただけのときは false)
+    private var stoppedByUser = false
+    private var isAborted: Bool { lock.lock(); defer { lock.unlock() }; return stoppedByUser }
+
+    /// 「止める」ボタンなど、使う人が止めたとき
     func abort(_ reason: String) {
+        lock.lock()
+        stoppedByUser = true
+        if abortReason == nil { abortReason = reason }
+        lock.unlock()
+        sem.signal()
+    }
+
+    /// つながりが切れたとき(プリンターの電源・電池・距離など)
+    private func connectionLost(_ reason: String) {
         lock.lock()
         if abortReason == nil { abortReason = reason }
         lock.unlock()
@@ -319,6 +333,8 @@ final class LinkPlusClient: @unchecked Sendable {
             // 投げずに「分からない」として返す(失敗と出して、もう一度印刷させないため)
             let st: LPStatus
             do { st = try readStatus(quiet: true) } catch {
+                // 「止める」が押されたときは、これまでどおり止めたこととして投げる
+                if isAborted { throw error }
                 onLog("印刷の実行のあと、状態を読めなくなりました(\(error))。印刷されたかは分かりません")
                 break
             }

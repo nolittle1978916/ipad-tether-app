@@ -124,6 +124,8 @@ final class FakePrinter: LPTransport {
     var notifySize = 20
     var printStatusPolls = 3
     var neverFinish = false
+    /// 印刷の実行に返事をしたあと、切れる(印刷後に電源が切れた・電池が切れた)
+    var disconnectAfterPrint = false
 
     // 記録
     private(set) var received: [LPFrame] = []
@@ -246,6 +248,9 @@ final class FakePrinter: LPTransport {
             gotPrint = true
             if state == 1 { state = 2; printPolls = 0 }
             reply(f.op, [0x00, 0x10])
+            if disconnectAfterPrint {
+                DispatchQueue.global().asyncAfter(deadline: .now() + 0.05) { [weak self] in self?.onDisconnect?("にせのプリンターが印刷のあとで切れました") }
+            }
         default:
             break
         }
@@ -736,6 +741,21 @@ expectError("途中でつながりが切れる", "disconnected") {
     fake.disconnectAtIndex = 2
     let (client, _) = makeClient(fake)
     _ = try client.run(.sendOnly(jpeg: simpleBytes, design: false))
+}
+do {   // 印刷の実行のあとで切れても、失敗とは言わない(写真は出ているかもしれない。二重に印刷させない)
+    let fake = FakePrinter()
+    fake.disconnectAfterPrint = true
+    let (client, _) = makeClient(fake)
+    client.options.finishTimeout = 2
+    var before = false
+    client.onBeforePrintCommand = { before = true }
+    do {
+        let r = try client.run(.print(jpeg: simpleBytes, design: false))
+        check(r.sentPrintCommand && !r.finishedPrinting, "印刷の実行のあとで切れたら、エラーにせず「印刷されたか分からない」で返す")
+        check(before, "印刷の実行を送る直前に知らせる")
+    } catch {
+        check(false, "印刷の実行のあとで切れたら、エラーにせず返す(実際: \(error))")
+    }
 }
 expectError("印刷中に「止める」", "disconnected") {
     let fake = FakePrinter()

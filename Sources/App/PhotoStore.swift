@@ -64,11 +64,11 @@ final class PhotoStore: ObservableObject {
 
     func photo(id: String) -> StoredPhoto? { photos.first { $0.id == id } }
 
-    /// 写真を1枚加える。JPEG として読めなければ nil
-    @discardableResult
     /// 最後の add が、iPad に書き込めずに失敗したか(空きがない など)。写真として読めなかったときは false
     private(set) var lastAddWriteFailed = false
 
+    /// 写真を1枚加える。JPEG として読めなければ nil
+    @discardableResult
     func add(jpeg: Data, date: Date = Date()) -> StoredPhoto? {
         lastAddWriteFailed = false
         guard let size = PhotoStore.pixelSize(of: jpeg) else { return nil }
