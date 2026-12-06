@@ -130,11 +130,11 @@ struct Rail: View {
             .frame(height: Kizai.mainButton + 18)
         } else if model.screen == .last, let p = model.shownPhoto {
             let noFilm = printer.filmLeft == 0
-            RailItem(title: noFilm ? "なし" : (model.simpleMode ? "簡易" : "印刷"), icon: "printer.fill", main: true, big: true) { model.requestPrint([p.id]) }
+            RailItem(title: noFilm ? "NO FILM" : "PRINT", icon: "printer.fill", main: true, big: true) { model.requestPrint([p.id]) }
                 .disabled(noFilm || printer.isRunning)
             // 切り抜きは印刷の確認画面へ移した(0.21.3(45) NOLI さん「印刷を一度押した後に出して」)
-            // 12/6 NOLI さん: 「待機」を「ライブに戻る」にして、印刷と同じ大きさに
-            RailItem(title: "ライブに戻る", icon: "circle.fill", big: true, tint: Color(red: 0.92, green: 0.24, blue: 0.24)) { model.backToWaiting() }
+            // 12/6 NOLI さん: 「待機」を「Go LIVE」にして、印刷(PRINT)と同じ大きさに(文字は英語で)
+            RailItem(title: "Go LIVE", icon: "circle.fill", big: true, tint: Color(red: 0.92, green: 0.24, blue: 0.24)) { model.backToWaiting() }
             RailItem(title: "一覧", icon: "square.grid.2x2") { model.showBrowser = true }
         } else {
             RailItem(title: "一覧", icon: "square.grid.2x2") { model.showBrowser = true }
