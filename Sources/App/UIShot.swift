@@ -60,6 +60,14 @@ enum UIShotFlag {
                 if let ids2 = ids.dropLast().last { model.show(ids2) }
                 model.incomingPreview = small
             }
+        case "incoming-portrait":
+            // 縦で撮った写真の見本の絵(120×160)。向きの確認用
+            if ids.count >= 2, let p = model.store.photos.first(where: { $0.id == ids[ids.count - 2] }), let big = UIImage(contentsOfFile: model.store.url(for: p).path) {
+                let small = UIGraphicsImageRenderer(size: CGSize(width: 120, height: 160)).image { _ in
+                    big.draw(in: CGRect(x: 0, y: 0, width: 120, height: 160))
+                }
+                model.incomingPreview = small
+            }
         case "live":
             // ライブビューの見え方(空・地面・人の形を描いた 1024×768 の仮の絵)
             let r = UIGraphicsImageRenderer(size: CGSize(width: 1024, height: 768), format: { let f = UIGraphicsImageRendererFormat(); f.scale = 1; return f }())
